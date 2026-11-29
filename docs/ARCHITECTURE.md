@@ -4,13 +4,13 @@ How the launcher is put together. What it does for players is in the [README](..
 
 ## Overview
 
-One Rust program with an [egui](https://github.com/emilk/egui) window and a `--cli` mode. The UI thread only
+One Rust program with a window and a `--cli` mode. On Windows the window is [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (`gui/`); on Linux and macOS, and with `--legacy-ui` on Windows, it is [egui](https://github.com/emilk/egui) (`ui/`). The UI thread only
 draws; everything slow (pack lists, downloads, installs, launching Java) runs as background jobs that report back
 through events.
 
 ```mermaid
 flowchart LR
-    UI[ui/<br/>egui pages] -- starts --> JOBS[launcher/jobs.rs]
+    UI[gui/ GPUI on Windows<br/>ui/ egui elsewhere] -- starts --> JOBS[launcher/jobs.rs]
     JOBS -- events --> UI
     JOBS --> PACKS[modpacks.rs<br/>pack list, installed db]
     JOBS --> MC[minecraft/<br/>versions, loaders, Java, launch]
@@ -28,8 +28,9 @@ flowchart LR
 | `jobs.rs` | Long-running work: loading the pack list, preparing and launching a pack, repairing it |
 | `events.rs` | The messages jobs send to the UI (progress, log lines, results) |
 | `modpacks.rs` | The remote modpack list, the local "installed" database, pack installation |
-| `net.rs` | One shared HTTP client, downloads verified against their hashes, parallel batches |
-| `paths.rs` | The folder layout: everything under the install folder the user chose |
+| `net.rs` | One shared HTTP client, downloads verified against their hashes, parallel batches. Downloads resume from their `.part` file with a `Range` request (the hash covers the whole file, so a bad part is thrown away). `get_cached_text` keeps Mojang's version list and Java runtime index in `cache/meta/`, revalidated with ETags and used as is when offline |
+| `hardware.rs` | What the computer has: installed Java runtimes (`JAVA_HOME`, `PATH`, the registry, the usual folders; versions from each runtime's `release` file) and graphics adapters (the registry on Windows, `/sys/class/drm` on Linux). On a two-GPU computer the game is asked to run on the fast one (Windows' per-app GPU preference, PRIME offload variables on Linux) |
+| `paths.rs` | The folder layout: everything under the install folder the user chose. `safe_relative` / `safe_name` check paths that come from downloaded files (library paths, version ids, native libraries) before they touch the disk |
 | `settings.rs` | Launcher settings: player name, RAM, JVM arguments, resolution, what happens after launch, a custom pack list or Java |
 | `skins.rs` | Skin lookup for the avatar: the Mojang profile, then Ely.by, cached for a few hours |
 | `system.rs` | Memory size, opening folders, the click sound |
@@ -46,7 +47,23 @@ flowchart LR
 | `java.rs` | Downloads the exact Java runtime Mojang ships for that Minecraft version |
 | `launch.rs` | Builds the Java command line; offline UUIDs follow `nameUUIDFromBytes("OfflinePlayer:" + name)` |
 
-### `ui/`: the window
+### `gui/`: the window on Windows (GPUI)
+
+| File | Role |
+|---|---|
+| `mod.rs` | Opens the window with the system's title bar (full-size caption buttons, snap layouts), picks fonts (Segoe UI Variable, Cascadia Mono), keeps the window's place in `window.json` |
+| `app.rs` | State, the event pump, the sidebar, toasts, dialogs and keyboard shortcuts |
+| `home.rs`, `settings.rs`, `console.rs` | The pages; the console is a virtualised list |
+| `input.rs` | The text field (GPUI has none; adapted from GPUI's example) |
+| `head.rs` | The 3D head, rasterised on the CPU into an image and cached |
+| `theme.rs`, `widgets.rs` | Design tokens shared with Akulav's other apps (light and dark, following Windows) and the controls |
+
+Nothing in it runs a frame loop. Background jobs wake the window through a channel, timers remove toasts and
+save settings, and the session clock ticks once a second only while a game runs, so an idle window is not
+redrawn at all (a debug build with `AKULAV_TRACE_RENDER=1` prints every redraw; `AKULAV_UI_PAGE=console`,
+`settings:<tab>` or `drawer` opens a page at start).
+
+### `ui/`: the egui window (Linux, macOS, `--legacy-ui`)
 
 | File | Role |
 |---|---|

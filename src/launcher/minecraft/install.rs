@@ -64,7 +64,9 @@ impl<'a> GameInstaller<'a> {
     pub async fn manifest(&self) -> Result<&Manifest> {
         self.manifest
             .get_or_try_init(|| async {
-                net::get_json::<Manifest>(self.client, VERSION_MANIFEST)
+                // New releases appear a few times a month: ten minutes old is fresh enough, and
+                // offline the last copy lets installed packs start.
+                net::get_cached_json::<Manifest>(self.client, VERSION_MANIFEST, &self.paths.meta_cache(), std::time::Duration::from_secs(600))
                     .await
                     .context("could not reach Mojang's version list")
             })
@@ -80,6 +82,9 @@ impl<'a> GameInstaller<'a> {
 
     /// Read a version JSON from disk, downloading it first if it's a vanilla version.
     pub async fn load_version_json(&self, id: &str) -> Result<VersionJson> {
+        if !crate::launcher::paths::safe_name(id) {
+            bail!("'{id}' is not a valid version name");
+        }
         let path = self.paths.version_json(id);
         if path.is_file() {
             let bytes = std::fs::read(&path)?;
@@ -119,7 +124,8 @@ impl<'a> GameInstaller<'a> {
     }
 
     pub fn library_files(rv: &ResolvedVersion, env: &Env) -> Vec<LibraryFile> {
-        rv.json.libraries.iter().flat_map(|l| l.files(env)).collect()
+        // a path that would leave the libraries folder is dropped, not followed
+        rv.json.libraries.iter().flat_map(|l| l.files(env)).filter(|f| crate::launcher::paths::safe_relative(&f.path)).collect()
     }
 
     /// Libraries with no download URL that aren't on disk (normally produced by a loader installer).
@@ -265,7 +271,12 @@ fn extract_native_jar(jar: &Path, dir: &Path, exclude: &[String]) -> Result<usiz
         if name.starts_with("META-INF/") || exclude.iter().any(|e| name.starts_with(e.as_str())) {
             continue;
         }
-        let file_name = name.rsplit('/').next().unwrap_or(&name).to_string();
+        // only the file's own name: entries are flattened into the natives folder, and a name
+        // with \ or .. in it (Windows reads both slashes) must not climb out of it
+        let file_name = name.rsplit(['/', '\\']).next().unwrap_or(&name).to_string();
+        if !crate::launcher::paths::safe_name(&file_name) {
+            continue;
+        }
         let ext = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         if !NATIVE_EXTS.contains(&ext.as_str()) {
             continue;

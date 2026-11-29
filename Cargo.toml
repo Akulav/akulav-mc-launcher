@@ -1,6 +1,6 @@
 [package]
 name = "akulav-launcher"
-version = "11.3.0"
+version = "12.0.0"
 edition = "2021"
 authors = ["Akulav"]
 description = "Akulav Launcher - a lightweight Minecraft modpack launcher, made by Akulav"
@@ -54,3 +54,6 @@ tempfile = "3"
 
 [target."cfg(windows)".dependencies]
 winreg = "0.56.0"
+# The window on Windows (Zed's UI framework). Linux and macOS keep the egui window for now.
+gpui = "0.2.2"
+unicode-segmentation = "1"

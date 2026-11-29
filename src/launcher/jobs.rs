@@ -25,6 +25,8 @@ pub struct LaunchRequest {
     pub settings: PackSettings,
     pub java_override: Option<PathBuf>,
     pub concurrency: usize,
+    /// Run Java on the fast GPU of a two-GPU computer.
+    pub prefer_fast_gpu: bool,
     /// Re-download the pack and re-verify every file.
     pub repair: bool,
     /// Start the game when preparation succeeds (false = repair only).
@@ -33,6 +35,7 @@ pub struct LaunchRequest {
 
 struct Prepared {
     java: PathBuf,
+    prefer_fast_gpu: bool,
     args: Vec<String>,
     game_dir: PathBuf,
 }
@@ -187,7 +190,7 @@ async fn prepare(req: &LaunchRequest, paths: &Paths, reporter: &Reporter, cancel
         classpath,
     };
     let args = build_arguments(&rv, &opts, &env)?;
-    Ok(Prepared { java, args, game_dir })
+    Ok(Prepared { java, args, game_dir, prefer_fast_gpu: req.prefer_fast_gpu })
 }
 
 fn remember_resolved(paths: &Paths, pack: &str, id: &str) {
@@ -201,6 +204,19 @@ fn remember_resolved(paths: &Paths, pack: &str, id: &str) {
 fn run_game(p: Prepared, reporter: &Reporter) {
     reporter.info(format!("Starting Java: {}", p.java.display()));
     let mut cmd = Command::new(&p.java);
+    if p.prefer_fast_gpu {
+        let gpus = super::hardware::gpus();
+        if super::hardware::is_hybrid(&gpus) {
+            let fast = gpus.iter().find(|g| g.discrete()).map(|g| g.name.clone()).unwrap_or_default();
+            match super::hardware::prefer_fast_gpu(&p.java) {
+                Ok(()) => reporter.info(format!("Two GPUs found: asking for {fast}")),
+                Err(e) => reporter.warn(format!("Could not set the GPU preference: {e}")),
+            }
+            for (k, v) in super::hardware::fast_gpu_env(&gpus) {
+                cmd.env(k, v);
+            }
+        }
+    }
     cmd.args(&p.args).current_dir(&p.game_dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     hide_console(&mut cmd);
     let started_at = SystemTime::now();
@@ -293,6 +309,24 @@ pub fn spawn_update_check(rt: &tokio::runtime::Handle, reporter: Reporter) {
             Ok(None) => {}
             Err(e) => reporter.warn(format!("Update check failed: {e:#}")),
         }
+    });
+}
+
+/// Look for installed Java runtimes and graphics adapters (reads the registry or /sys, and may
+/// start `java -version`): off the UI thread.
+pub fn spawn_hardware_scan(rt: &tokio::runtime::Handle, reporter: Reporter) {
+    rt.spawn_blocking(move || {
+        let java = super::hardware::find_java();
+        let gpus = super::hardware::gpus();
+        let names: Vec<String> = gpus.iter().map(|g| match g.vram_mb {
+            Some(m) if m >= 1024 => format!("{} ({:.0} GB)", g.name, m as f64 / 1024.0),
+            Some(m) => format!("{} ({m} MB)", g.name),
+            None => g.name.clone(),
+        }).collect();
+        if !names.is_empty() {
+            reporter.info(format!("Graphics: {}", names.join(", ")));
+        }
+        reporter.send(Event::Hardware { java, gpus });
     });
 }
 

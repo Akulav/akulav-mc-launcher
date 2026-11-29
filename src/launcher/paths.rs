@@ -63,6 +63,10 @@ impl Paths {
     pub fn java_tmp(&self) -> PathBuf {
         self.cache.join("tmp")
     }
+    /// Mojang's version list and Java runtime index, revalidated with ETags (`net::get_cached_text`).
+    pub fn meta_cache(&self) -> PathBuf {
+        self.cache.join("meta")
+    }
     pub fn modpack_cache_file(&self) -> PathBuf {
         self.root.join("modpacks_cache.json")
     }
@@ -111,6 +115,21 @@ pub fn sanitize_dir_name(name: &str) -> String {
 }
 
 /// Write a file atomically (write to a temp file, then rename over the target).
+/// A path from a version or pack file that stays inside the folder it is joined onto: relative,
+/// no `..`, no drive or root, either slash. Library paths and version ids come from JSON the
+/// launcher downloads (or from a custom pack list), so they are checked before they touch the disk.
+pub fn safe_relative(p: &str) -> bool {
+    !p.is_empty()
+        && !p.starts_with(['/', '\\'])
+        && !p.contains(':')
+        && p.split(['/', '\\']).all(|c| !c.is_empty() && c != "." && c != "..")
+}
+
+/// A single file or folder name (a version id, a native library) with no path in it.
+pub fn safe_name(n: &str) -> bool {
+    safe_relative(n) && !n.contains(['/', '\\'])
+}
+
 pub fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -123,6 +142,19 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paths_from_downloaded_files_stay_inside() {
+        assert!(safe_relative("net/minecraft/client/1.21.1/client-1.21.1.jar"));
+        assert!(safe_name("neoforge-21.1.172"));
+        assert!(safe_name("fabric-loader-0.16.9-1.21.1"));
+        for bad in ["../evil.jar", "a/../../b", r"a\..\b", "/etc/passwd", r"\\server\share", "C:/Windows/x.dll", "", "a//b", "./x"] {
+            assert!(!safe_relative(bad), "{bad}");
+        }
+        assert!(!safe_name("a/b"));
+        assert!(!safe_name(r"..\evil.dll"));
+        assert!(!safe_name(".."));
+    }
 
     #[test]
     fn sanitizes_names() {

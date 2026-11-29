@@ -4,6 +4,38 @@ All notable changes to Akulav Launcher are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Older versions are described on the
 [releases page](https://github.com/Akulav/akulav-mc-launcher/releases).
 
+## [12.0.0] - 2026-11-29
+
+### Changed
+- **A new window on Windows**, built with GPUI (the UI framework of the Zed editor) instead of egui. It keeps
+  Windows' own title bar, so the minimise, maximise and close buttons are full size, with snap layouts on maximise,
+  and it is only redrawn when something changes: idle on the Play page it uses about 2% of one core instead of
+  about 19%, and about 121 MB of memory instead of 166 MB. Linux and macOS keep the egui window for now;
+  `--legacy-ui` opens it on Windows too.
+- **New look, shared with Akulav's other apps**: blue-grey surfaces, a blue accent and the brand gradient on the
+  Play button, 16 px cards and 10 px controls, Segoe UI Variable, light and dark following Windows.
+- Recommended memory leaves at least 3 GB for the system (8 GB computers get 4 GB, 6 GB computers 3 GB).
+- In the new window the Play page's wallpaper is still: its animation was the main reason the old window kept the
+  CPU busy (the egui window keeps the "Animated background" switch).
+
+### Added
+- **Interrupted downloads resume** where they stopped (a dropped connection, Cancel, or closing the launcher)
+  instead of starting over. Every file is still checked against its hash.
+- **Mojang's version list and Java runtime list are kept** and revalidated (an unchanged list costs no download),
+  so installed packs start without internet and launches no longer wait on them.
+- **Java found on your computer**: with "Use my own Java" on, the Java installations on this computer (from
+  `JAVA_HOME`, `PATH`, the registry and the usual folders) are listed with their versions, one click to use.
+- **Gaming laptops**: with a fast GPU next to built-in graphics, Minecraft is asked to run on the fast one
+  (Windows' per-app graphics setting; PRIME offload on Linux). Settings → Game → Graphics lists the GPUs and has
+  the switch.
+- Keyboard shortcuts: Ctrl+1/2/3 for the pages, Ctrl+Enter to play, F5 to reload the pack list, Ctrl+F to filter
+  the console, Esc to close a dialog or the pack settings. Settings → Launcher lists them.
+
+### Fixed
+- Files from downloaded version and pack data can no longer be written outside the launcher's folders: library
+  paths and version names with `..` or a drive are refused, and native libraries whose names contain a backslash
+  are skipped instead of extracted outside the natives folder.
+
 ## [11.3.0] - 2026-11-21
 
 ### Changed

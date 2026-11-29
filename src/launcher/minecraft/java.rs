@@ -110,7 +110,9 @@ pub async fn ensure_runtime(
 
     reporter.stage(format!("Preparing Java ({component})"));
     let index: HashMap<String, HashMap<String, Vec<RuntimeEntry>>> =
-        net::get_json(client, RUNTIME_INDEX).await.context("could not reach Mojang's Java runtime list")?;
+        net::get_cached_json(client, RUNTIME_INDEX, &paths.meta_cache(), std::time::Duration::from_secs(24 * 3600))
+            .await
+            .context("could not reach Mojang's Java runtime list")?;
     let entry = index
         .get(platform_key())
         .and_then(|p| p.get(component))
@@ -120,7 +122,8 @@ pub async fn ensure_runtime(
         reporter.info(format!("Java runtime {component} → {}", v.name));
     }
 
-    let manifest_text = net::get_text(client, &entry.manifest.url).await?;
+    // The manifest's URL names its own hash, so a cached copy never goes stale.
+    let manifest_text = net::get_cached_text(client, &entry.manifest.url, &paths.meta_cache(), std::time::Duration::from_secs(30 * 24 * 3600)).await?;
     if let Some(expected) = &entry.manifest.sha1 {
         use sha1::Digest;
         let actual = hex::encode(sha1::Sha1::digest(manifest_text.as_bytes()));

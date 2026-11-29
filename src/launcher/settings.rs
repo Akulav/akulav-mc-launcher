@@ -64,9 +64,10 @@ impl PackSettings {
     }
 }
 
-/// Half of system memory, clamped to 2–8 GB and rounded to 512 MB.
+/// Half of system memory, but leaving at least 3 GB for the system, clamped to 2–8 GB and rounded
+/// to 512 MB (8 GB → 4 GB, 6 GB → 3 GB, 4 GB → 2 GB, 32 GB → 8 GB).
 pub fn recommended_ram_mb(total_ram_mb: u64) -> u32 {
-    let half = (total_ram_mb / 2).clamp(2048, 8192);
+    let half = (total_ram_mb / 2).min(total_ram_mb.saturating_sub(3072)).clamp(2048, 8192);
     ((half / 512) * 512) as u32
 }
 
@@ -83,6 +84,8 @@ pub struct Settings {
     /// Animated wallpaper with embers on the Play page.
     pub animated_background: bool,
     pub concurrent_downloads: usize,
+    /// On a computer with two GPUs (a gaming laptop), run the game on the fast one.
+    pub prefer_fast_gpu: bool,
     pub packs: HashMap<String, PackSettings>,
 }
 
@@ -96,6 +99,7 @@ impl Default for Settings {
             click_sound: true,
             animated_background: true,
             concurrent_downloads: 16,
+            prefer_fast_gpu: true,
             packs: HashMap::new(),
         }
     }

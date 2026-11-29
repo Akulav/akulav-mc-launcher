@@ -140,6 +140,8 @@ pub enum Event {
     JobDone { message: String },
     GameExited { code: Option<i32>, crash_report: Option<PathBuf>, played_secs: u64 },
     InstalledChanged,
+    /// The Java installations and graphics adapters found on this computer.
+    Hardware { java: Vec<super::hardware::JavaInstall>, gpus: Vec<super::hardware::Gpu> },
 }
 
 /// Cheap, cloneable handle used by background tasks to talk to the UI.

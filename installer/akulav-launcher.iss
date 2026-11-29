@@ -124,6 +124,7 @@ begin
   DelTree(Dir + '\logs', True, True, True);
   DeleteFile(Dir + '\modpacks_cache.json');
   DeleteFile(Dir + '\window.ron');
+  DeleteFile(Dir + '\window.json');
   DeleteFile(Dir + '\installed.json');
   DeleteFile(Dir + '\settings.json');
   RemoveDir(Dir);

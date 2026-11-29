@@ -45,14 +45,15 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 ### 🎮 Play
 - One click from pack to game. The Play button shows live progress (percent, MB/s, time left) and turns into **Cancel** on hover.
 - **Mod loaders install automatically**: NeoForge, Forge, Fabric and Quilt.
-- **Java is handled for you**: Mojang's own runtime for each Minecraft version (or bring your own).
+- **Java is handled for you**: Mojang's own runtime for each Minecraft version, or pick one of the Java installations the launcher finds on your computer.
+- **Gaming laptops:** with two GPUs, Minecraft runs on the fast one.
 - Your real skin as a 3D head (Mojang / Ely.by), or one generated from your name.
 
 </td>
 <td width="50%" valign="top">
 
 ### 🧰 Manage
-- Per-pack settings: memory slider with a recommendation, window size, Java arguments, what happens after launch.
+- Per-pack settings: memory with a recommendation for your computer, window size, Java arguments, what happens after launch.
 - **Repair** re-downloads a pack and re-verifies every file.
 - Pack updates replace `mods` and `config` but **keep your saves**, screenshots and options.
 - Play time and last-played tracking for every pack.
@@ -63,10 +64,10 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 <td width="50%" valign="top">
 
 ### ⚡ Fast & light
-- A single native binary written in Rust. No .NET, no Electron.
-- Parallel downloads with SHA-1 checks and retries.
+- A single native binary written in Rust. No .NET, no Electron. On Windows the window is [GPUI](https://www.gpui.rs) (Zed's UI framework) with the system's own title bar; idle, it uses almost no CPU.
+- Parallel downloads with SHA-1 checks and retries. **Interrupted downloads resume** where they stopped.
 - Libraries and assets are shared between packs, so nothing downloads twice.
-- Works offline: installed packs still launch when the server is unreachable.
+- Works offline: installed packs still launch when the servers are unreachable (Mojang's version lists are kept and revalidated).
 
 </td>
 <td width="50%" valign="top">
@@ -75,7 +76,7 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 - **You choose the install folder** once; the launcher and all its downloads live there.
 - **One-click updates** from GitHub, verified with SHA-256, into the same folder.
 - Live **Console** with game, installer and launcher output, filters, search and a crash banner.
-- Toast notifications instead of message boxes.
+- Toast notifications instead of message boxes, keyboard shortcuts (Ctrl+1/2/3, Ctrl+Enter, F5, Ctrl+F, Esc), light and dark theme following Windows.
 
 </td>
 </tr>
@@ -214,6 +215,7 @@ iscc /DAppVersion=11.0.1 /DSourceExe=%CD%\target\release\AkulavLauncher.exe inst
 It writes `dist\AkulavLauncher-setup.exe`. For a Linux binary that runs on older distros:
 `pip install ziglang && cargo install cargo-zigbuild`, then `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
 Debug builds never offer to install themselves (pass `--here` to a release build for the same). `cargo test` runs the unit tests.
+On Windows, `--legacy-ui` opens the egui window that Linux and macOS use.
 
 </details>
 
@@ -225,7 +227,7 @@ Debug builds never offer to install themselves (pass `--here` to a release build
 
 ## 🙏 Credits
 
-Icons by [Phosphor Icons](https://phosphoricons.com) (MIT). Segoe UI on Windows (the system's font); elsewhere Inter by Rasmus Andersson (SIL OFL 1.1, see `assets/fonts`).
+Icons by [Phosphor Icons](https://phosphoricons.com) (MIT). The Windows window is built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (Apache-2.0); its text field started from GPUI's input example. Segoe UI on Windows (the system's font); elsewhere Inter by Rasmus Andersson (SIL OFL 1.1, see `assets/fonts`).
 DejaVu Sans Mono (Bitstream Vera license). Launcher icon by [Smashicons](https://www.flaticon.com/authors/smashicons).
 
 ---

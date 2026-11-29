@@ -1,4 +1,5 @@
 pub mod events;
+pub mod hardware;
 pub mod jobs;
 pub mod minecraft;
 pub mod modpacks;

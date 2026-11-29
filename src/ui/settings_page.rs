@@ -132,9 +132,47 @@ impl LauncherApp {
                             .font(regular(12.5))
                             .color(if ok { GREEN } else { GOLD }),
                     );
+                    // Installed runtimes found on this computer, one click to use.
+                    match &self.java_found {
+                        None => {
+                            ui.label(RichText::new("Looking for installed Java…").font(regular(12.0)).color(FAINT));
+                        }
+                        Some(list) if list.is_empty() => {
+                            ui.label(RichText::new("No other Java found on this computer.").font(regular(12.0)).color(FAINT));
+                        }
+                        Some(list) => {
+                            let mut pick = None;
+                            ui.horizontal_wrapped(|ui| {
+                                for j in list {
+                                    let label = match &j.version { Some(v) => format!("Java {v}"), None => "Java".into() };
+                                    let p = j.path.display().to_string();
+                                    if ui.selectable_label(self.java_edit.trim() == p, label).on_hover_text(&p).clicked() {
+                                        pick = Some(p);
+                                    }
+                                }
+                            });
+                            if let Some(p) = pick {
+                                self.java_edit = p.clone();
+                                self.settings.java_path = Some(p);
+                                changed = true;
+                            }
+                        }
+                    }
                 }
             });
             ui.add_space(12.0);
+
+            if crate::launcher::hardware::is_hybrid(&self.gpus) {
+                card(ui, "Graphics", ph::MONITOR, |ui| {
+                    let fast = self.gpus.iter().find(|g| g.discrete()).map(|g| g.name.clone()).unwrap_or_default();
+                    setting_row(ui, "Use the fast GPU", &format!("This computer has two GPUs. Run Minecraft on {fast} instead of the built-in graphics."), |ui| {
+                        if toggle(ui, &mut self.settings.prefer_fast_gpu).changed() {
+                            changed = true;
+                        }
+                    });
+                });
+                ui.add_space(12.0);
+            }
 
             card(ui, "Downloads", ph::DOWNLOAD_SIMPLE, |ui| {
                 setting_row(ui, "Parallel downloads", "More is faster on good connections. Lower it if downloads keep failing.", |ui| {

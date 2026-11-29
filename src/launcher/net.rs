@@ -120,6 +120,11 @@ pub fn needs_download(task: &DownloadTask, verify: bool) -> bool {
 }
 
 /// Download one URL to `dest`, verifying SHA-1 if known. Reports streamed bytes via `on_bytes`.
+///
+/// Resumable: bytes already in `dest.part` (from a dropped connection, a cancel or a closed
+/// launcher) are kept and the rest is asked for with a `Range` request. A server that ignores the
+/// range answers 200 and the file starts over. The hash covers the whole file either way, so a
+/// stale or corrupt `.part` is caught and thrown away.
 pub async fn download_file(
     client: &reqwest::Client,
     task: &DownloadTask,
@@ -137,18 +142,39 @@ pub async fn download_file(
         if attempt > 0 {
             tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(attempt))).await;
         }
-        let mut received: i64 = 0;
+        // Progress reported during this attempt, rolled back if it fails.
+        let mut reported: i64 = 0;
         let result: Result<()> = async {
-            let resp = client.get(&task.url).send().await?.error_for_status()?;
-            let mut file = tokio::fs::File::create(&part).await?;
             let mut hasher = Sha1::new();
+            let mut have = resume_point(&part, task.size, &mut hasher).await;
+            let mut req = client.get(&task.url);
+            if have > 0 {
+                req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
+            }
+            let resp = req.send().await?;
+            if resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+                // The part is as long as (or longer than) the file: start again.
+                let _ = tokio::fs::remove_file(&part).await;
+                bail!("the partial download no longer matches the file on the server");
+            }
+            let resp = resp.error_for_status()?;
+            let resumed = have > 0 && resp.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+            let mut file = if resumed {
+                tokio::fs::OpenOptions::new().append(true).open(&part).await?
+            } else {
+                have = 0;
+                hasher = Sha1::new();
+                tokio::fs::File::create(&part).await?
+            };
+            on_bytes(have as i64);
+            reported += have as i64;
             let mut stream = resp.bytes_stream();
             while let Some(chunk) = stream.next().await {
                 cancel.check()?;
                 let chunk = chunk?;
                 hasher.update(&chunk);
                 file.write_all(&chunk).await?;
-                received += chunk.len() as i64;
+                reported += chunk.len() as i64;
                 on_bytes(chunk.len() as i64);
             }
             file.flush().await?;
@@ -156,6 +182,7 @@ pub async fn download_file(
             if let Some(expected) = &task.sha1 {
                 let actual = hex::encode(hasher.finalize());
                 if !actual.eq_ignore_ascii_case(expected) {
+                    let _ = tokio::fs::remove_file(&part).await;
                     bail!("checksum mismatch (expected {expected}, got {actual})");
                 }
             }
@@ -174,8 +201,9 @@ pub async fn download_file(
                 return Ok(());
             }
             Err(e) => {
-                on_bytes(-received); // roll back progress for this attempt
-                let _ = tokio::fs::remove_file(&part).await;
+                // Roll back this attempt's progress (the next attempt reports the kept part again).
+                on_bytes(-reported);
+                // A cancel keeps the part, so the next try picks up where this one stopped.
                 if super::events::is_cancelled_error(&e) {
                     return Err(e);
                 }
@@ -185,12 +213,109 @@ pub async fn download_file(
                     .is_some_and(|s| s.is_client_error());
                 last_err = Some(e);
                 if fatal {
+                    let _ = tokio::fs::remove_file(&part).await;
                     break;
                 }
             }
         }
     }
     Err(last_err.unwrap()).with_context(|| format!("downloading {}", task.url))
+}
+
+/// How many bytes of `part` can be kept, with `hasher` fed those bytes. 0 when there is nothing
+/// usable (no part, or one at least as long as the whole file, which a resume can't fix).
+async fn resume_point(part: &Path, size: Option<u64>, hasher: &mut Sha1) -> u64 {
+    let Ok(meta) = tokio::fs::metadata(part).await else { return 0 };
+    let len = meta.len();
+    if len == 0 || size.is_some_and(|s| len >= s) {
+        let _ = tokio::fs::remove_file(part).await;
+        return 0;
+    }
+    let path = part.to_path_buf();
+    // Hashing a large part (a Java runtime, a pack archive) is disk-bound: keep it off the async threads.
+    let hashed = tokio::task::spawn_blocking(move || -> std::io::Result<Sha1> {
+        let mut file = std::fs::File::open(&path)?;
+        let mut h = Sha1::new();
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                return Ok(h);
+            }
+            h.update(&buf[..n]);
+        }
+    })
+    .await;
+    match hashed {
+        Ok(Ok(h)) => {
+            *hasher = h;
+            len
+        }
+        _ => 0,
+    }
+}
+
+/// A small JSON/text document (Mojang's version list, the Java runtime index) kept in
+/// `cache_dir`: copies younger than `max_age` are used as they are, older ones are revalidated
+/// with `If-None-Match` (a 304 costs no body), and when the server can't be reached the last copy
+/// is used, so installed packs still start offline.
+pub async fn get_cached_text(client: &reqwest::Client, url: &str, cache_dir: &Path, max_age: Duration) -> Result<String> {
+    let key = hex::encode(Sha1::digest(url.as_bytes()));
+    let body_path = cache_dir.join(format!("{key}.json"));
+    let etag_path = cache_dir.join(format!("{key}.etag"));
+    let cached = tokio::fs::read_to_string(&body_path).await.ok();
+    let age = tokio::fs::metadata(&body_path).await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok());
+    if let (Some(body), Some(age)) = (&cached, age) {
+        if age < max_age {
+            return Ok(body.clone());
+        }
+    }
+    let etag = tokio::fs::read_to_string(&etag_path).await.ok().filter(|_| cached.is_some());
+    let mut req = client.get(url);
+    if let Some(tag) = &etag {
+        req = req.header(reqwest::header::IF_NONE_MATCH, tag.trim());
+    }
+    let fetched = async {
+        let resp = req.send().await?;
+        if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+            return Ok::<_, anyhow::Error>(None);
+        }
+        let resp = resp.error_for_status()?;
+        let tag = resp.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let text = resp.text().await?;
+        Ok(Some((text, tag)))
+    }
+    .await;
+    match (fetched, cached) {
+        (Ok(None), Some(body)) => {
+            // Still current: rewrite the copy so its age restarts and the next look skips the network.
+            let _ = tokio::fs::write(&body_path, body.as_bytes()).await;
+            Ok(body)
+        }
+        (Ok(Some((text, tag))), _) => {
+            let text = text.trim_start_matches('\u{feff}').to_string();
+            let _ = tokio::fs::create_dir_all(cache_dir).await;
+            let _ = tokio::fs::write(&body_path, text.as_bytes()).await;
+            match tag {
+                Some(tag) => {
+                    let _ = tokio::fs::write(&etag_path, tag).await;
+                }
+                None => {
+                    let _ = tokio::fs::remove_file(&etag_path).await;
+                }
+            }
+            Ok(text)
+        }
+        (Err(_), Some(body)) => Ok(body),
+        (Ok(None), None) => bail!("{url} answered 304 without a cached copy"),
+        (Err(e), None) => Err(e).with_context(|| format!("GET {url}")),
+    }
+}
+
+/// [`get_cached_text`] parsed as JSON.
+pub async fn get_cached_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, url: &str, cache_dir: &Path, max_age: Duration) -> Result<T> {
+    let text = get_cached_text(client, url, cache_dir, max_age).await?;
+    serde_json::from_str(&text).with_context(|| format!("invalid JSON from {url}"))
 }
 
 fn part_path(dest: &Path) -> PathBuf {
@@ -289,6 +414,107 @@ pub async fn download_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A one-file HTTP server for the tests: honours `Range`, sends an ETag and answers 304 to a
+    /// matching `If-None-Match`. Returns its base URL and the request heads it saw.
+    async fn serve(body: Vec<u8>) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let body = Arc::new(body);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let body = body.clone();
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let mut head = Vec::new();
+                    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 {
+                            return;
+                        }
+                        head.extend_from_slice(&buf[..n]);
+                    }
+                    let head = String::from_utf8_lossy(&head).to_lowercase();
+                    log.lock().unwrap().push(head.clone());
+                    let header = |name: &str| head.lines().find_map(|l| l.strip_prefix(name).map(|v| v.trim().to_string()));
+                    let (status, slice): (&str, &[u8]) = if header("if-none-match:").as_deref() == Some("\"v1\"") {
+                        ("304 Not Modified", &[])
+                    } else if let Some(from) = header("range: bytes=").and_then(|r| r.trim_end_matches('-').parse::<usize>().ok()) {
+                        ("206 Partial Content", &body[from.min(body.len())..])
+                    } else {
+                        ("200 OK", &body[..])
+                    };
+                    let resp = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n", slice.len());
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.write_all(slice).await;
+                });
+            }
+        });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn body() -> Vec<u8> {
+        (0..100_000u32).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[tokio::test]
+    async fn resumes_a_partial_download() {
+        let data = body();
+        let (url, seen) = serve(data.clone()).await;
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("lib.jar");
+        std::fs::write(part_path(&dest), &data[..40_000]).unwrap();
+        let sha = hex::encode(Sha1::digest(&data));
+        let task = DownloadTask::new(format!("{url}/lib.jar"), &dest).sha1(Some(sha)).size(Some(data.len() as u64));
+        let total = AtomicU64::new(0);
+        download_file(&client().unwrap(), &task, &|d| { total.fetch_add(d as u64, Ordering::Relaxed); }, &Cancel::default()).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), data);
+        assert!(!part_path(&dest).exists());
+        assert!(seen.lock().unwrap()[0].contains("range: bytes=40000-"), "asked only for the rest");
+        assert_eq!(total.load(Ordering::Relaxed), data.len() as u64, "progress counts the kept part once");
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_part_is_thrown_away_and_downloaded_again() {
+        let data = body();
+        let (url, seen) = serve(data.clone()).await;
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("lib.jar");
+        std::fs::write(part_path(&dest), vec![7u8; 40_000]).unwrap();
+        let sha = hex::encode(Sha1::digest(&data));
+        let task = DownloadTask::new(format!("{url}/lib.jar"), &dest).sha1(Some(sha)).size(Some(data.len() as u64));
+        download_file(&client().unwrap(), &task, &|_| {}, &Cancel::default()).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), data);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2, "the resumed try fails its checksum, the second starts over");
+        assert!(!seen[1].contains("range:"));
+    }
+
+    #[tokio::test]
+    async fn cached_text_revalidates_and_works_offline() {
+        let (url, seen) = serve(br#"{"latest":1}"#.to_vec()).await;
+        let dir = tempfile::tempdir().unwrap();
+        let c = client().unwrap();
+        let url = format!("{url}/manifest.json");
+        assert_eq!(get_cached_text(&c, &url, dir.path(), Duration::from_secs(600)).await.unwrap(), r#"{"latest":1}"#);
+        // fresh: no request at all
+        get_cached_text(&c, &url, dir.path(), Duration::from_secs(600)).await.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // stale: a conditional request, answered 304, and the copy is used
+        assert_eq!(get_cached_text(&c, &url, dir.path(), Duration::ZERO).await.unwrap(), r#"{"latest":1}"#);
+        assert!(seen.lock().unwrap()[1].contains("if-none-match: \"v1\""));
+        // offline: the last copy
+        let offline = "http://127.0.0.1:9/manifest.json";
+        let key = hex::encode(Sha1::digest(url.as_bytes()));
+        std::fs::copy(dir.path().join(format!("{key}.json")), dir.path().join(format!("{}.json", hex::encode(Sha1::digest(offline.as_bytes()))))).unwrap();
+        assert_eq!(get_cached_text(&c, offline, dir.path(), Duration::ZERO).await.unwrap(), r#"{"latest":1}"#);
+        assert!(get_cached_text(&c, "http://127.0.0.1:9/other.json", dir.path(), Duration::ZERO).await.is_err());
+    }
 
     #[test]
     fn needs_download_checks_size_and_hash() {

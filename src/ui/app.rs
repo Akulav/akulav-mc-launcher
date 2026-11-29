@@ -192,6 +192,9 @@ pub struct LauncherApp {
     pub install_error: Option<String>,
     pub list_url_edit: String,
     pub java_edit: String,
+    /// Java installations and GPUs found on this computer (None until the scan finishes).
+    pub java_found: Option<Vec<crate::launcher::hardware::JavaInstall>>,
+    pub gpus: Vec<crate::launcher::hardware::Gpu>,
 
     pub background: Option<TextureHandle>,
     pub app_icon: Option<TextureHandle>,
@@ -227,6 +230,8 @@ impl LauncherApp {
         let mut app = Self {
             list_url_edit: settings.modpack_list_url.clone().unwrap_or_default(),
             java_edit: settings.java_path.clone().unwrap_or_default(),
+            java_found: None,
+            gpus: Vec::new(),
             paths,
             settings,
             settings_dirty: None,
@@ -294,6 +299,7 @@ impl LauncherApp {
         self.reporter.info(format!("Data folder: {}", self.paths.root.display()));
         self.reload_modpacks();
         jobs::spawn_update_check(self.rt.handle(), self.reporter.clone());
+        jobs::spawn_hardware_scan(self.rt.handle(), self.reporter.clone());
         self.last_update_check = Instant::now();
     }
 
@@ -360,6 +366,7 @@ impl LauncherApp {
             settings: pack_settings.clone(),
             java_override: self.settings.java_path.clone().filter(|p| !p.trim().is_empty()).map(PathBuf::from),
             concurrency: self.settings.concurrent_downloads.clamp(1, 64),
+            prefer_fast_gpu: self.settings.prefer_fast_gpu,
             repair: kind == JobKind::Repair,
             launch: kind == JobKind::Launch,
         };
@@ -459,6 +466,10 @@ impl LauncherApp {
                     self.skins.insert(key, entry);
                 }
                 Event::InstalledChanged => self.installed = InstalledDb::load(&self.paths),
+                Event::Hardware { java, gpus } => {
+                    self.java_found = Some(java);
+                    self.gpus = gpus;
+                }
                 Event::GameStarted { .. } => {
                     let Some(job) = self.job.take() else { continue };
                     let total = self.total_ram_mb;

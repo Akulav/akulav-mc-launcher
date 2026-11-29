@@ -60,6 +60,7 @@ pub fn run(args: &[String]) -> i32 {
                 settings: pack_settings,
                 java_override: settings.java_path.clone().filter(|p| !p.is_empty()).map(Into::into),
                 concurrency: settings.concurrent_downloads,
+                prefer_fast_gpu: settings.prefer_fast_gpu,
                 repair: args.iter().any(|a| a == "--repair"),
                 launch: !args.iter().any(|a| a == "--prepare-only"),
             };

@@ -39,8 +39,9 @@ pub const MARKER: &str = ".akulav-install";
 /// Everything the launcher keeps in its data folder. Settings files come last so a half-finished
 /// move never looks like a complete data folder.
 pub const DATA_ENTRIES: &[&str] =
-    &["shared", "instances", "cache", "logs", "modpacks_cache.json", "window.ron", "installed.json", "settings.json"];
-/// Window size and position, kept by the UI toolkit in the data folder (not in the OS's app-data folder).
+    &["shared", "instances", "cache", "logs", "modpacks_cache.json", "window.ron", "window.json", "installed.json", "settings.json"];
+/// Window size and position of the egui window (Linux, macOS, `--legacy-ui`), in the data folder
+/// (not in the OS's app-data folder). The GPUI window on Windows keeps `window.json` next to it.
 pub const WINDOW_STATE_FILE: &str = "window.ron";
 const NEW_SUFFIX: &str = ".new";
 const OLD_SUFFIX: &str = ".old";

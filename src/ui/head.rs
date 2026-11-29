@@ -7,16 +7,16 @@ use egui::{pos2, Color32, Pos2, Rect, TextureId};
 use super::widgets::{hash32, hash_color, lerp_color};
 
 /// One cube face: 4 corners (TL, TR, BR, BL) in model space and its texture rect in skin pixels.
-struct Face {
-    corners: [[f32; 3]; 4],
-    uv: [f32; 4], // x0, y0, x1, y1
-    normal: [f32; 3],
-    light: f32,
+pub(crate) struct Face {
+    pub corners: [[f32; 3]; 4],
+    pub uv: [f32; 4], // x0, y0, x1, y1
+    pub normal: [f32; 3],
+    pub light: f32,
 }
 
 /// Head faces in Minecraft's skin layout. The model faces +Z (towards the viewer at yaw 0);
 /// +X is the viewer's right, i.e. the player's left side.
-fn head_faces(u0: f32) -> [Face; 6] {
+pub(crate) fn head_faces(u0: f32) -> [Face; 6] {
     let n = -1.0;
     let p = 1.0;
     [
@@ -29,7 +29,7 @@ fn head_faces(u0: f32) -> [Face; 6] {
     ]
 }
 
-fn rotate(v: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
+pub(crate) fn rotate(v: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
     // yaw around Y, then pitch around X

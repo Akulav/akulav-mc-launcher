@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod cli;
+#[cfg(windows)]
+mod gui;
 mod launcher;
 mod ui;
 
@@ -19,6 +21,13 @@ fn main() -> eframe::Result<()> {
         launcher::install::Startup::Exit => return Ok(()),
         launcher::install::Startup::Run(info) => info,
     };
+
+    // Windows: the GPUI window. `--legacy-ui` keeps the egui one (Linux and macOS use it anyway)
+    // as a way out on a machine where GPUI can't start (no DirectX 11).
+    #[cfg(windows)]
+    if !args.iter().any(|a| a == "--legacy-ui") && gui::run(startup.clone()) {
+        return Ok(());
+    }
 
     let icon = image::load_from_memory(include_bytes!("../assets/icon.png"))
         .ok()
