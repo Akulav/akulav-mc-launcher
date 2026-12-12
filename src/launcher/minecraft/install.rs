@@ -211,6 +211,10 @@ impl<'a> GameInstaller<'a> {
         if index.is_virtual || index.map_to_resources {
             let target = if index.is_virtual { assets.join("virtual").join(&index_ref.id) } else { assets.join("virtual").join("legacy") };
             for (name, o) in &index.objects {
+                // names come from the index file: keep them inside the target folder
+                if !crate::launcher::paths::safe_relative(name) || o.hash.len() < 2 || !o.hash.is_ascii() {
+                    continue;
+                }
                 let src = assets.join("objects").join(&o.hash[..2]).join(&o.hash);
                 let dst = target.join(name);
                 if !dst.is_file() {

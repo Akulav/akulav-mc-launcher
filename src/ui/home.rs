@@ -9,7 +9,7 @@ use super::widgets::*;
 use crate::launcher::events::ProgressUnit;
 use crate::launcher::minecraft::loader::LoaderSpec;
 use crate::launcher::modpacks::PackStatus;
-use crate::launcher::settings::{recommended_ram_mb, AfterLaunch, DEFAULT_JVM_ARGS};
+use crate::launcher::settings::{max_ram_mb, recommended_ram_mb, AfterLaunch, DEFAULT_JVM_ARGS};
 use crate::launcher::system::{self, format_bytes};
 
 pub fn format_duration(secs: u64) -> String {
@@ -370,7 +370,7 @@ impl LauncherApp {
 
                 // Memory
                 ui.label(RichText::new(format!("{}  Memory", ph::MEMORY)).font(semibold(14.0)));
-                let max_mb = (total.saturating_sub(1024)).max(2048) as u32;
+                let max_mb = max_ram_mb(total);
                 let mut gb = ps.ram_mb as f32 / 1024.0;
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("{gb:.1} GB")).font(black(26.0)).color(TEXT));

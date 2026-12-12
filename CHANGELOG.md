@@ -4,6 +4,24 @@ All notable changes to Akulav Launcher are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Older versions are described on the
 [releases page](https://github.com/Akulav/akulav-mc-launcher/releases).
 
+## [12.0.1] - 2026-12-12
+
+### Changed
+- **Pack settings are a docked side sheet** in the Windows window: full height against the right edge, with the
+  Play page making room for it instead of a card floating over it. Settings sit in grouped rows like the Settings
+  page, window sizes are an even 2 × 2 grid, "When the game starts" is a list, and Folder, Repair and Uninstall
+  are pinned to the bottom. Below 1100 px of width the sheet lies over the page instead. The pack settings button
+  shows when the sheet is open.
+
+### Fixed
+- The play bar's status text no longer wraps one letter per line when the page is narrow.
+- Memory saved on a computer with more RAM (or edited by hand) is kept within what this computer has when the game
+  starts, so Java no longer refuses to start; a custom window size of 0 is ignored instead of passed to the game.
+- An unreadable `settings.json` or `installed.json` is kept as `*.bad.json` instead of being silently replaced with
+  defaults on the next save.
+- Old Minecraft versions' asset copy skips names that would leave the assets folder.
+- The download counter can't wrap around when a failed attempt rolls its bytes back.
+
 ## [12.0.0] - 2026-11-29
 
 ### Changed

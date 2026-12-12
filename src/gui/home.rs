@@ -10,9 +10,12 @@ use super::widgets::*;
 use crate::launcher::events::ProgressUnit;
 use crate::launcher::minecraft::loader::LoaderSpec;
 use crate::launcher::modpacks::PackStatus;
-use crate::launcher::settings::{recommended_ram_mb, AfterLaunch, DEFAULT_JVM_ARGS};
+use crate::launcher::settings::{max_ram_mb, recommended_ram_mb, AfterLaunch, DEFAULT_JVM_ARGS};
 use crate::launcher::system::{self, format_bytes};
 use crate::ui::home::format_duration;
+
+/// The narrowest window that keeps the pack settings docked beside the Play page.
+const DOCK_MIN_WIDTH: f32 = 1100.;
 
 fn time_ago(t: chrono::DateTime<chrono::Utc>) -> String {
     let d = chrono::Utc::now().signed_duration_since(t);
@@ -81,6 +84,11 @@ impl Launcher {
         let status = self.installed.status(&pack);
         let spec = LoaderSpec::parse(&pack.api);
         let ps = self.settings.pack(&pack.name, total).clone();
+        // With the pack settings open the page gets narrower: dock them beside it when there is room,
+        // else lay them over its right edge; a narrow page gets a compact play bar.
+        let width = f32::from(window.viewport_size().width);
+        let docked = width >= DOCK_MIN_WIDTH;
+        let compact = self.drawer_open && docked && width < 1400.;
 
         // ---- hero
         let mut chips = vec![chip(&t, ph::CUBE, spec.display(), t.text)];
@@ -110,7 +118,7 @@ impl Launcher {
             .gap(px(10.))
             .max_w(px(760.))
             .child(kicker(&t, if self.packs_from_cache { "Modpack · offline" } else { "Modpack" }))
-            .child(title(&t, pack.name.clone(), 52.))
+            .child(title(&t, pack.name.clone(), if compact { 40. } else { 52. }))
             .child(div().text_size(px(15.)).text_color(t.text_2).child(desc))
             .child(div().flex().flex_wrap().gap(px(6.)).children(chips));
 
@@ -185,18 +193,23 @@ impl Launcher {
             .border_1()
             .border_color(t.border)
             .shadow_lg()
-            .child(img(head).size(px(54.)).flex_none())
+            .when(!compact, |d| d.child(img(head).size(px(54.)).flex_none()))
             .child(div().flex_1().min_w(px(0.)).child(self.status_block(&status, &ps)))
             .child(icon_button("open-folder", &t, ph::FOLDER_OPEN, 40., "Open pack folder").on_click(cx.listener({
                 let name = pack.name.clone();
                 move |this, _: &ClickEvent, _, _| system::open_path(&this.paths.instance_dir(&name))
             })))
-            .child(icon_button("pack-settings", &t, ph::SLIDERS_HORIZONTAL, 40., "Pack settings").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.click();
-                this.drawer_open = !this.drawer_open;
-                cx.notify();
-            })))
-            .child(self.play_button(&status, cx));
+            .child(
+                icon_button("pack-settings", &t, ph::SLIDERS_HORIZONTAL, 40., "Pack settings")
+                    .when(self.drawer_open, |d| d.bg(t.accent_soft).child(div().absolute().bottom(px(5.)).w(px(14.)).h(px(2.)).rounded_full().bg(t.accent)))
+                    .relative()
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.click();
+                        this.drawer_open = !this.drawer_open;
+                        cx.notify();
+                    })),
+            )
+            .child(self.play_button(&status, cx).when(compact, |d| d.w(px(160.))));
 
         let content = div()
             .absolute()
@@ -212,8 +225,14 @@ impl Launcher {
             .child(library)
             .child(play_bar);
 
+        // The pack settings sit beside the page as a docked sheet, full height, and the page makes
+        // room for them instead of being covered.
         let drawer = (self.drawer_open).then(|| self.pack_drawer(&pack, window, cx));
-        base.child(content).children(drawer)
+        if docked {
+            div().size_full().flex().child(base.flex_1().min_w(px(0.)).child(content)).children(drawer)
+        } else {
+            div().size_full().child(base.child(content)).children(drawer.map(|d| d.absolute().top_0().right_0().shadow_lg()))
+        }
     }
 
     fn status_block(&self, status: &PackStatus, ps: &crate::launcher::settings::PackSettings) -> impl IntoElement {
@@ -263,12 +282,13 @@ impl Launcher {
                         .items_center()
                         .gap(px(8.))
                         .child(div().size(px(9.)).rounded_full().bg(t.good))
-                        .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(format!("Playing {}", game.pack))),
+                        .child(div().min_w(px(0.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).truncate().child(format!("Playing {}", game.pack))),
                 )
                 .child(
                     div()
                         .text_size(px(12.5))
                         .text_color(t.text_2)
+                        .truncate()
                         .child(format!("Session {}  ·  as {}", format_duration(game.started.elapsed().as_secs()), self.settings.username)),
                 );
         }
@@ -281,7 +301,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .gap(px(3.))
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(head))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(color).truncate().child(head))
             .child(div().text_size(px(12.5)).text_color(t.text_2).truncate().child(format!(
                 "{}  ·  {:.1} GB RAM  ·  {}",
                 self.settings.username,
@@ -290,7 +310,7 @@ impl Launcher {
             )))
     }
 
-    fn play_button(&self, status: &PackStatus, cx: &mut Context<Self>) -> impl IntoElement {
+    fn play_button(&self, status: &PackStatus, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let t = self.theme;
         let base = div()
             .id("play")
@@ -356,7 +376,7 @@ impl Launcher {
             }))
     }
 
-    fn pack_drawer(&mut self, pack: &crate::launcher::modpacks::Modpack, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn pack_drawer(&mut self, pack: &crate::launcher::modpacks::Modpack, _window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let t = self.theme;
         let total = self.total_ram_mb;
         let locked = self.busy() || self.game.as_ref().is_some_and(|g| g.pack == pack.name);
@@ -365,13 +385,13 @@ impl Launcher {
         self.jvm_input.update(cx, |i, _| i.disabled = locked);
 
         // Memory: half a GB steps, from 1 GB up to what the computer has minus 1 GB for the system.
-        let max_mb = (total.saturating_sub(1024)).max(2048) as u32;
-        let rec = recommended_ram_mb(total);
+        let max_mb = max_ram_mb(total);
+        let rec = recommended_ram_mb(total).min(max_mb);
         let step = |delta: i64| {
             let name = name.clone();
             cx.listener(move |this: &mut Launcher, _: &ClickEvent, _, cx| {
                 let total = this.total_ram_mb;
-                let max = (total.saturating_sub(1024)).max(2048) as i64;
+                let max = max_ram_mb(total) as i64;
                 let ps = this.settings.pack(&name, total);
                 ps.ram_mb = (ps.ram_mb as i64 + delta).clamp(1024, max) as u32;
                 this.mark_dirty(cx);
@@ -379,44 +399,36 @@ impl Launcher {
         };
         let down = step(-512);
         let up = step(512);
-        let memory = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(section_title(&t, ph::MEMORY, "Memory"))
+        let memory = group(&t)
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(6.))
-                            .child(div().text_size(px(26.)).font_weight(FontWeight::BOLD).text_color(t.text).child(format!("{:.1} GB", ps.ram_mb as f32 / 1024.0)))
-                            .child(div().text_size(px(12.5)).text_color(t.text_3).child(format!("of {:.0} GB", total as f32 / 1024.0))),
-                    )
-                    .child(stepper(
-                        "ram",
-                        &t,
-                        String::new(),
-                        ps.ram_mb > 1024,
-                        ps.ram_mb < max_mb,
-                        !locked,
-                        move |w, cx| down(&ClickEvent::default(), w, cx),
-                        move |w, cx| up(&ClickEvent::default(), w, cx),
-                    )),
+                row().child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(6.))
+                        .child(div().text_size(px(24.)).font_weight(FontWeight::BOLD).text_color(t.text).child(format!("{:.1} GB", ps.ram_mb as f32 / 1024.0)))
+                        .child(div().text_size(px(12.5)).text_color(t.text_3).child(format!("of {:.0} GB", total as f32 / 1024.0))),
+                )
+                .child(stepper(
+                    "ram",
+                    &t,
+                    String::new(),
+                    ps.ram_mb > 1024,
+                    ps.ram_mb < max_mb,
+                    !locked,
+                    move |w, cx| down(&ClickEvent::default(), w, cx),
+                    move |w, cx| up(&ClickEvent::default(), w, cx),
+                ))
+                .pb(px(10.)),
             )
-            .child(progress_bar(&t, Some(ps.ram_mb as f32 / total.max(1) as f32), 4.))
+            .child(div().px(px(16.)).child(progress_bar(&t, Some(ps.ram_mb as f32 / total.max(1) as f32), 4.)))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().text_size(px(12.)).text_color(t.text_3).child(format!("Recommended {:.1} GB for this computer", rec as f32 / 1024.0)))
+                row()
+                    .min_h(px(44.))
+                    .py(px(6.))
+                    .child(div().text_size(px(12.5)).text_color(t.text_3).child(format!("Recommended: {:.1} GB", rec as f32 / 1024.0)))
                     .when(ps.ram_mb != rec && !locked, |d| {
-                        d.child(button("ram-rec", &t, Kind::Subtle, "", "Use", true).h(px(24.)).px(px(8.)).on_click(cx.listener({
+                        d.child(button("ram-rec", &t, Kind::Ghost, "", "Use recommended", true).h(px(28.)).px(px(10.)).text_size(px(12.5)).on_click(cx.listener({
                             let name = name.clone();
                             move |this, _: &ClickEvent, _, cx| {
                                 let total = this.total_ram_mb;
@@ -427,10 +439,21 @@ impl Launcher {
                     }),
             )
             .when(ps.ram_mb as u64 > total * 3 / 4, |d| {
-                d.child(div().text_size(px(12.)).text_color(t.warn).child("That leaves little memory for Windows; the game may stutter."))
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(16.))
+                        .pb(px(12.))
+                        .text_size(px(12.))
+                        .text_color(t.warn)
+                        .child(icon(ph::WARNING, 14., t.warn))
+                        .child("That leaves little memory for Windows; the game may stutter."),
+                )
             });
 
-        // Window size
+        // Window size: a switch, then the sizes as an even 2 × 2 grid.
         let res_toggle = {
             let name = name.clone();
             switch("res-toggle", &t, ps.custom_resolution, !locked, cx.listener(move |this: &mut Launcher, on: &bool, _, cx| {
@@ -439,90 +462,144 @@ impl Launcher {
                 this.mark_dirty(cx);
             }).map_arg())
         };
-        let presets = [(1280u32, 720u32), (1600, 900), (1920, 1080), (2560, 1440)];
+        const PRESETS: [(u32, u32); 4] = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440)];
         let current = (ps.width, ps.height);
-        let window_size = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(div().flex().items_center().justify_between().child(section_title(&t, ph::MONITOR, "Custom window size")).child(res_toggle))
-            .when(ps.custom_resolution, |d| {
-                let name = name.clone();
-                d.child(segmented(
-                    "res",
-                    &t,
-                    &[(presets[0], "1280×720"), (presets[1], "1600×900"), (presets[2], "1920×1080"), (presets[3], "2560×1440")],
-                    if presets.contains(&current) { current } else { (0, 0) },
-                    !locked,
-                    cx.listener(move |this: &mut Launcher, v: &(u32, u32), _, cx| {
+        let preset = |i: usize, cx: &mut Context<Self>| {
+            let (w, h) = PRESETS[i];
+            let selected = current == (w, h);
+            let hover = t.surface_3;
+            let name = name.clone();
+            div()
+                .id(("res", i))
+                .flex_1()
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .rounded(px(R_SM - 2.))
+                .border_1()
+                .text_size(px(13.))
+                .when(selected, |d| d.bg(t.accent_soft).border_color(t.accent).text_color(t.text).font_weight(FontWeight::SEMIBOLD))
+                .when(!selected, |d| d.bg(t.surface).border_color(t.border).text_color(t.text_2))
+                .when(!selected && !locked, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+                .when(locked, |d| d.opacity(0.45))
+                .child(format!("{w} × {h}"))
+                .when(!locked, |d| {
+                    d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         let total = this.total_ram_mb;
                         let ps = this.settings.pack(&name, total);
-                        (ps.width, ps.height) = *v;
+                        (ps.width, ps.height) = (w, h);
                         this.mark_dirty(cx);
-                    })
-                    .map_arg(),
-                ))
-            });
-
-        // After launch
-        let after = {
-            let name = name.clone();
-            div().flex().flex_col().gap(px(8.)).child(section_title(&t, ph::ROCKET_LAUNCH, "When the game starts")).child(segmented(
-                "after",
-                &t,
-                &AfterLaunch::ALL.map(|a| (a, a.label())),
-                ps.after_launch,
-                !locked,
-                cx.listener(move |this: &mut Launcher, v: &AfterLaunch, _, cx| {
-                    let total = this.total_ram_mb;
-                    this.settings.pack(&name, total).after_launch = *v;
-                    this.mark_dirty(cx);
+                    }))
                 })
-                .map_arg(),
-            ))
         };
+        let display = group(&t).child(row().child(row_text(&t, "Custom window size", "Otherwise Minecraft picks its own")).child(res_toggle)).when(ps.custom_resolution, |d| {
+            let grid = div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .px(px(16.))
+                .pb(px(14.))
+                .child(div().flex().gap(px(6.)).child(preset(0, cx)).child(preset(1, cx)))
+                .child(div().flex().gap(px(6.)).child(preset(2, cx)).child(preset(3, cx)))
+                .when(!PRESETS.contains(&current), |d| {
+                    d.child(div().text_size(px(12.)).text_color(t.text_3).child(format!("Currently {} × {} (set by hand in settings.json)", current.0, current.1)))
+                });
+            d.child(grid)
+        });
+
+        // After launch: one row per choice, the current one ticked.
+        let after = group(&t).children(AfterLaunch::ALL.iter().enumerate().map(|(i, &a)| {
+            let selected = ps.after_launch == a;
+            let hover = t.surface_3;
+            let name = name.clone();
+            div()
+                .id(("after", i))
+                .when(i > 0, |d| d.border_t_1().border_color(t.border))
+                .h(px(42.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .text_size(px(13.5))
+                .text_color(if selected { t.text } else { t.text_2 })
+                .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .when(!selected && !locked, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+                .when(locked, |d| d.opacity(0.45))
+                .child(
+                    div()
+                        .size(px(16.))
+                        .flex_none()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if selected { t.accent } else { t.border_strong })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(selected, |d| d.border_color(t.accent).child(div().size(px(8.)).rounded_full().bg(t.accent))),
+                )
+                .child(a.label())
+                .when(!locked, |d| {
+                    d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        let total = this.total_ram_mb;
+                        this.settings.pack(&name, total).after_launch = a;
+                        this.mark_dirty(cx);
+                    }))
+                })
+        }));
 
         // JVM arguments
-        let jvm = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div().flex().items_center().justify_between().child(section_title(&t, ph::COFFEE, "Java arguments")).when(ps.jvm_args != DEFAULT_JVM_ARGS && !locked, |d| {
-                    d.child(button("jvm-reset", &t, Kind::Subtle, "", "Reset", true).h(px(24.)).px(px(8.)).on_click(cx.listener({
-                        let name = name.clone();
-                        move |this, _: &ClickEvent, _, cx| {
-                            let total = this.total_ram_mb;
-                            this.settings.pack(&name, total).jvm_args = DEFAULT_JVM_ARGS.into();
-                            this.jvm_input.update(cx, |i, cx| i.set_text(DEFAULT_JVM_ARGS, cx));
-                            this.mark_dirty(cx);
-                        }
-                    })))
-                }),
-            )
-            .child(self.jvm_input.clone())
-            .child(div().text_size(px(11.5)).text_color(t.text_3).child("Memory (-Xmx) is set from Memory above."));
-
-        // Info and actions
-        let info = self.installed.packs.get(&pack.name).map(|inst| {
-            let row = |k: &'static str, v: String| div().flex().gap(px(12.)).child(div().w(px(80.)).text_color(t.text_3).child(k)).child(div().flex_1().min_w(px(0.)).truncate().child(v));
+        let jvm_reset = (ps.jvm_args != DEFAULT_JVM_ARGS && !locked).then(|| {
+            button("jvm-reset", &t, Kind::Subtle, ph::ARROW_COUNTER_CLOCKWISE, "Reset", true).h(px(24.)).px(px(8.)).text_size(px(12.)).on_click(cx.listener({
+                let name = name.clone();
+                move |this, _: &ClickEvent, _, cx| {
+                    let total = this.total_ram_mb;
+                    this.settings.pack(&name, total).jvm_args = DEFAULT_JVM_ARGS.into();
+                    this.jvm_input.update(cx, |i, cx| i.set_text(DEFAULT_JVM_ARGS, cx));
+                    this.mark_dirty(cx);
+                }
+            }))
+        });
+        let jvm = group(&t).child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
-                .text_size(px(13.))
-                .text_color(t.text)
-                .child(row("Installed", format!("v{}", inst.version)))
-                .child(row("Loader", inst.resolved_version.clone().unwrap_or(inst.api.clone())))
-                .child(row("Updated", inst.installed_at.with_timezone(&chrono::Local).format("%d %b %Y, %H:%M").to_string()))
-                .child(row("Play time", format_duration(ps.play_seconds)))
+                .gap(px(8.))
+                .p(px(16.))
+                .child(self.jvm_input.clone())
+                .child(div().text_size(px(12.)).text_color(t.text_3).child("Memory (-Xmx) comes from the Memory setting above.")),
+        );
+
+        // Details of what's installed
+        let info = self.installed.packs.get(&pack.name).map(|inst| {
+            let kv = |i: usize, k: &'static str, v: String| {
+                row()
+                    .h(px(38.))
+                    .when(i > 0, |d| d.border_t_1().border_color(t.border))
+                    .text_size(px(13.))
+                    .child(div().flex_none().text_color(t.text_3).child(k))
+                    .child(div().min_w(px(0.)).truncate().text_color(t.text).child(v))
+            };
+            group(&t)
+                .child(kv(0, "Version", format!("v{}", inst.version)))
+                .child(kv(1, "Loader", inst.resolved_version.clone().unwrap_or(inst.api.clone())))
+                .child(kv(2, "Installed", inst.installed_at.with_timezone(&chrono::Local).format("%d %b %Y, %H:%M").to_string()))
+                .child(kv(3, "Play time", format_duration(ps.play_seconds)))
         });
+
+        // Actions, pinned to the bottom of the sheet
         let installed = self.installed.packs.contains_key(&pack.name);
-        let actions = div()
+        let footer = div()
             .flex()
-            .flex_wrap()
+            .flex_none()
+            .items_center()
             .gap(px(8.))
-            .child(button("drawer-folder", &t, Kind::Ghost, ph::FOLDER_OPEN, "Open folder", true).on_click(cx.listener({
+            .px(px(24.))
+            .py(px(16.))
+            .border_t_1()
+            .border_color(t.border)
+            .child(button("drawer-folder", &t, Kind::Ghost, ph::FOLDER_OPEN, "Folder", true).on_click(cx.listener({
                 let name = name.clone();
                 move |this, _: &ClickEvent, _, _| system::open_path(&this.paths.instance_dir(&name))
             })))
@@ -532,6 +609,7 @@ impl Launcher {
                     this.start_job(JobKind::Repair, cx);
                 }))
             }))
+            .child(div().flex_1())
             .when(installed, |d| {
                 d.child(button("uninstall", &t, Kind::Danger, ph::TRASH, "Uninstall", !locked).when(!locked, |b| {
                     b.on_click(cx.listener({
@@ -544,60 +622,106 @@ impl Launcher {
                 }))
             });
 
-        div()
-            .id("drawer")
-            .absolute()
-            .top(px(16.))
-            .right(px(16.))
-            .bottom(px(16.))
-            .w(px(380.))
+        let header = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .px(px(24.))
+            .pt(px(28.))
+            .pb(px(18.))
+            .border_b_1()
+            .border_color(t.border)
+            .child(pack_tile(&pack.name, 40.))
+            .child(div().flex().flex_col().flex_1().min_w(px(0.)).gap(px(1.)).child(kicker(&t, "Pack settings")).child(title(&t, pack.name.clone(), 18.).truncate()))
+            .child(icon_button("drawer-close", &t, ph::X, 32., "Close (Esc)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.drawer_open = false;
+                cx.notify();
+            })));
+
+        let body = div()
+            .id("drawer-scroll")
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .px(px(24.))
+            .py(px(20.))
             .flex()
             .flex_col()
-            .rounded(px(R_LG))
+            .gap(px(20.))
+            .when(locked, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .p(px(12.))
+                        .rounded(px(R_SM))
+                        .bg(alpha(t.warn, 0.12))
+                        .border_1()
+                        .border_color(alpha(t.warn, 0.35))
+                        .text_size(px(12.5))
+                        .text_color(t.text)
+                        .child(icon(ph::LOCK_SIMPLE, 16., t.warn))
+                        .child("Locked while this pack is being prepared or played."),
+                )
+            })
+            .child(section(&t, ph::MEMORY, "Memory", None).child(memory))
+            .child(section(&t, ph::MONITOR, "Display", None).child(display))
+            .child(section(&t, ph::ROCKET_LAUNCH, "When the game starts", None).child(after))
+            .child(section(&t, ph::COFFEE, "Java arguments", jvm_reset.map(|b| b.into_any_element())).child(jvm))
+            .children(info.map(|i| section(&t, ph::INFO, "Installed", None).child(i)));
+
+        div()
+            .id("drawer")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(400.))
+            .h_full()
             .bg(t.surface)
-            .border_1()
+            .border_l_1()
             .border_color(t.border_strong)
-            .shadow_lg()
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .justify_between()
-                    .p(px(22.))
-                    .pb(px(12.))
-                    .child(div().flex().flex_col().gap(px(2.)).child(kicker(&t, "Pack settings")).child(title(&t, pack.name.clone(), 19.)))
-                    .child(icon_button("drawer-close", &t, ph::X, 32., "Close (Esc)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.drawer_open = false;
-                        cx.notify();
-                    }))),
-            )
-            .child(
-                div()
-                    .id("drawer-scroll")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .px(px(22.))
-                    .pb(px(22.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .when(locked, |d| d.child(div().text_size(px(12.5)).text_color(t.warn).child("Settings are locked while this pack is being prepared or played.")))
-                    .child(memory)
-                    .child(separator(&t))
-                    .child(window_size)
-                    .child(separator(&t))
-                    .child(after)
-                    .child(separator(&t))
-                    .child(jvm)
-                    .child(separator(&t))
-                    .children(info)
-                    .child(actions),
-            )
+            .child(header)
+            .child(body)
+            .child(footer)
     }
 }
 
-fn section_title(t: &super::theme::Theme, glyph: &'static str, text: &'static str) -> impl IntoElement {
-    div().flex().items_center().gap(px(8.)).child(icon(glyph, 16., t.text_2)).child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(text))
+/// A labelled block of the drawer: an icon and small title, an optional control on the right, then
+/// the content.
+fn section(t: &super::theme::Theme, glyph: &'static str, text: &'static str, trailing: Option<gpui::AnyElement>) -> gpui::Div {
+    div().flex().flex_col().gap(px(8.)).child(
+        div()
+            .flex()
+            .items_center()
+            .h(px(24.))
+            .gap(px(8.))
+            .child(icon(glyph, 15., t.text_3))
+            .child(div().flex_1().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(t.text_2).child(text))
+            .children(trailing),
+    )
+}
+
+/// A rounded group that holds rows, like the Settings cards.
+fn group(t: &super::theme::Theme) -> gpui::Div {
+    div().flex().flex_col().rounded(px(R_SM + 2.)).bg(t.surface_2).border_1().border_color(t.border).overflow_hidden()
+}
+
+/// A row in a group: content on the left, a control on the right.
+fn row() -> gpui::Div {
+    div().flex().items_center().justify_between().gap(px(12.)).min_h(px(52.)).px(px(16.))
+}
+
+fn row_text(t: &super::theme::Theme, title: &'static str, desc: &'static str) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.))
+        .gap(px(1.))
+        .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(t.text).child(title))
+        .child(div().text_size(px(12.)).text_color(t.text_3).child(desc))
 }
 
 /// Turn a `cx.listener` taking `&T` into the `Fn(T, …)` the widgets want.

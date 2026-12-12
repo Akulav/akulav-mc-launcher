@@ -113,7 +113,7 @@ async fn prepare(req: &LaunchRequest, paths: &Paths, reporter: &Reporter, cancel
     cancel.check()?;
 
     // 2. Game version / mod loader
-    let custom_res = req.settings.custom_resolution;
+    let custom_res = req.settings.launch_resolution().is_some();
     let env = Env::current().with_feature("has_custom_resolution", custom_res);
     let gi = GameInstaller::new(&client, paths, reporter, cancel, req.concurrency, req.repair);
     let spec = LoaderSpec::parse(&pack.api);
@@ -179,9 +179,9 @@ async fn prepare(req: &LaunchRequest, paths: &Paths, reporter: &Reporter, cancel
     std::fs::create_dir_all(paths.java_tmp())?;
     let opts = LaunchOptions {
         username: req.username.clone(),
-        ram_mb: req.settings.ram_mb,
+        ram_mb: req.settings.launch_ram_mb(super::system::total_ram_mb()),
         extra_jvm_args: req.settings.jvm_args.clone(),
-        resolution: custom_res.then_some((req.settings.width, req.settings.height)),
+        resolution: req.settings.launch_resolution(),
         game_dir: game_dir.clone(),
         assets_dir: paths.assets(),
         libraries_dir: paths.libraries(),

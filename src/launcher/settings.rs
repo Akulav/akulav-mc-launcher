@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::paths::{write_atomic, Paths};
+use super::paths::{load_or_keep_aside, write_atomic, Paths};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum AfterLaunch {
@@ -64,6 +64,24 @@ impl PackSettings {
     }
 }
 
+/// The most memory a pack may get: what the computer has minus 1 GB for the system, never below 2 GB.
+pub fn max_ram_mb(total_ram_mb: u64) -> u32 {
+    total_ram_mb.saturating_sub(1024).clamp(2048, u32::MAX as u64) as u32
+}
+
+impl PackSettings {
+    /// Memory to start the game with: the saved value kept inside 1 GB ..= [`max_ram_mb`], so a
+    /// settings file from a bigger computer (or edited by hand) can't stop Java from starting.
+    pub fn launch_ram_mb(&self, total_ram_mb: u64) -> u32 {
+        self.ram_mb.clamp(1024, max_ram_mb(total_ram_mb))
+    }
+
+    /// The custom window size, if it is on and usable.
+    pub fn launch_resolution(&self) -> Option<(u32, u32)> {
+        (self.custom_resolution && self.width >= 320 && self.height >= 240).then_some((self.width.min(16384), self.height.min(16384)))
+    }
+}
+
 /// Half of system memory, but leaving at least 3 GB for the system, clamped to 2–8 GB and rounded
 /// to 512 MB (8 GB → 4 GB, 6 GB → 3 GB, 4 GB → 2 GB, 32 GB → 8 GB).
 pub fn recommended_ram_mb(total_ram_mb: u64) -> u32 {
@@ -107,10 +125,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load(paths: &Paths) -> Self {
-        std::fs::read(paths.settings_file())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        load_or_keep_aside(&paths.settings_file())
     }
 
     pub fn save(&self, paths: &Paths) -> anyhow::Result<()> {
@@ -143,6 +158,20 @@ pub fn validate_username(name: &str) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_values_stay_usable() {
+        let mut ps = PackSettings { ram_mb: 65536, ..Default::default() };
+        assert_eq!(ps.launch_ram_mb(16384), 15360);
+        ps.ram_mb = 0;
+        assert_eq!(ps.launch_ram_mb(16384), 1024);
+        assert_eq!(max_ram_mb(2048), 2048);
+        assert_eq!(ps.launch_resolution(), None);
+        ps.custom_resolution = true;
+        assert_eq!(ps.launch_resolution(), Some((1280, 720)));
+        ps.width = 0;
+        assert_eq!(ps.launch_resolution(), None);
+    }
 
     #[test]
     fn usernames() {

@@ -72,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "akulav-launcher"
-version = "12.0.0"
+version = "12.0.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

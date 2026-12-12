@@ -54,10 +54,7 @@ pub struct InstalledDb {
 
 impl InstalledDb {
     pub fn load(paths: &Paths) -> Self {
-        std::fs::read(paths.installed_file())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        crate::launcher::paths::load_or_keep_aside(&paths.installed_file())
     }
 
     pub fn save(&self, paths: &Paths) -> Result<()> {
@@ -123,18 +120,15 @@ pub async fn install_pack(
         .ok()
         .and_then(|r| r.content_length())
         .unwrap_or(0);
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
     let progress_reporter = reporter.clone();
     let last = std::sync::Arc::new(throttle::Throttle::default());
     {
         let done = done.clone();
         let on_bytes = move |delta: i64| {
             use std::sync::atomic::Ordering;
-            let now = if delta >= 0 {
-                done.fetch_add(delta as u64, Ordering::Relaxed) + delta as u64
-            } else {
-                done.fetch_sub((-delta) as u64, Ordering::Relaxed) - (-delta) as u64
-            };
+            // a failed attempt rolls its bytes back (a negative delta): signed, so it can't wrap
+            let now = (done.fetch_add(delta, Ordering::Relaxed) + delta).max(0) as u64;
             if last.ready() {
                 progress_reporter.progress(now, total.max(now), ProgressUnit::Bytes);
             }

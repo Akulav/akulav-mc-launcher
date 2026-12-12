@@ -114,7 +114,6 @@ pub fn sanitize_dir_name(name: &str) -> String {
     }
 }
 
-/// Write a file atomically (write to a temp file, then rename over the target).
 /// A path from a version or pack file that stays inside the folder it is joined onto: relative,
 /// no `..`, no drive or root, either slash. Library paths and version ids come from JSON the
 /// launcher downloads (or from a custom pack list), so they are checked before they touch the disk.
@@ -130,6 +129,7 @@ pub fn safe_name(n: &str) -> bool {
     safe_relative(n) && !n.contains(['/', '\\'])
 }
 
+/// Write a file atomically (write to a temp file, then rename over the target).
 pub fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -139,9 +139,36 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Read a JSON file the app keeps (settings, installed packs). A missing file gives the default;
+/// one that can't be read as JSON is renamed to `<name>.bad.json` first, so the next save doesn't
+/// silently replace what the user had with defaults.
+pub fn load_or_keep_aside<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
+    let Ok(bytes) = std::fs::read(path) else { return T::default() };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => {
+            let _ = std::fs::rename(path, path.with_extension("bad.json"));
+            T::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_json_is_kept_aside() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("settings.json");
+        std::fs::write(&f, b"{ not json").unwrap();
+        let v: std::collections::HashMap<String, u32> = load_or_keep_aside(&f);
+        assert!(v.is_empty());
+        assert!(!f.exists());
+        assert_eq!(std::fs::read(d.path().join("settings.bad.json")).unwrap(), b"{ not json");
+        let missing: std::collections::HashMap<String, u32> = load_or_keep_aside(&d.path().join("nope.json"));
+        assert!(missing.is_empty());
+    }
 
     #[test]
     fn paths_from_downloaded_files_stay_inside() {
