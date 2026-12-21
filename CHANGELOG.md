@@ -4,6 +4,17 @@ All notable changes to Akulav Launcher are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Older versions are described on the
 [releases page](https://github.com/Akulav/akulav-mc-launcher/releases).
 
+## [12.0.2] - 2026-12-21
+
+### Added
+
+- [docs/API.md](docs/API.md): the full API reference (modpack list and pack formats, services, command line, update check).
+- [docs/RELEASING.md](docs/RELEASING.md): versions, the changelog and how a tag becomes a release with checksums.
+
+### Changed
+
+- Releases follow the convention shared by every Akulav app ([docs/RELEASING.md](docs/RELEASING.md)): pushing a `vX.Y.Z` tag publishes the release (a push to `main` only runs the checks), and `SHA256SUMS.txt` now also lists the SHA-256 of the source archives. The workflows are `ci.yml` (checks and builds) and `release.yml`. The release file names are unchanged, so installed copies keep updating.
+
 ## [12.0.1] - 2026-12-12
 
 ### Changed

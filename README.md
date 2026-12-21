@@ -8,9 +8,10 @@
 
 No spyware. No telemetry. No bloat. One file per system that installs and updates itself.
 
-[![Latest release](https://img.shields.io/github/v/release/Akulav/akulav-mc-launcher?style=for-the-badge&label=release&color=e5383b)](https://github.com/Akulav/akulav-mc-launcher/releases/latest)
+[![Version](https://img.shields.io/github/v/release/Akulav/akulav-mc-launcher?style=for-the-badge&label=version&color=8b5cf6)](CHANGELOG.md)
 [![Downloads](https://img.shields.io/github/downloads/Akulav/akulav-mc-launcher/total?style=for-the-badge&color=f4b740)](https://github.com/Akulav/akulav-mc-launcher/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/Akulav/akulav-mc-launcher/build.yml?branch=main&style=for-the-badge&label=build)](https://github.com/Akulav/akulav-mc-launcher/actions/workflows/build.yml)
+[![Commits](https://img.shields.io/github/last-commit/Akulav/akulav-mc-launcher/main?style=for-the-badge&label=updated)](https://github.com/Akulav/akulav-mc-launcher/commits/main)
+[![Build](https://img.shields.io/github/actions/workflow/status/Akulav/akulav-mc-launcher/ci.yml?branch=main&style=for-the-badge&label=build)](https://github.com/Akulav/akulav-mc-launcher/actions/workflows/ci.yml)
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)
@@ -19,6 +20,8 @@ No spyware. No telemetry. No bloat. One file per system that installs and update
 ![License](https://img.shields.io/badge/license-source--available-5c6270?style=flat-square)
 
 ### [⬇ Download the latest release](https://github.com/Akulav/akulav-mc-launcher/releases/latest)
+
+<sub>Every version is a <a href="https://github.com/Akulav/akulav-mc-launcher/releases">GitHub Release</a> with one file per system, its source archives (.zip, .tar.gz) and <code>SHA256SUMS.txt</code> with the SHA-256 checksum of each.</sub>
 
 </div>
 
@@ -181,13 +184,13 @@ Supported `API` values: a vanilla id (`1.21.1`), `neoforge-<version>`, `<mc>-for
 
 ### Publishing a release
 
-Releases are fully automated by [`.github/workflows/build.yml`](.github/workflows/build.yml):
+Releases follow the convention shared by every Akulav app ([docs/RELEASING.md](docs/RELEASING.md)):
 
-1. Bump `version` in `Cargo.toml` (and add a section to [`CHANGELOG.md`](CHANGELOG.md)).
-2. Push to `main`.
-3. If no release with that version exists, CI tests and builds all three systems, tags the commit and publishes a GitHub
-   release with exactly three programs, `AkulavLauncher-setup.exe`, `AkulavLauncher-linux-x64` and
-   `AkulavLauncher-macos-arm64`, plus `SHA256SUMS.txt`.
+1. Bump `version` in `Cargo.toml` and date its section in [`CHANGELOG.md`](CHANGELOG.md).
+2. Commit as `vX.Y.Z: …`, tag `vX.Y.Z` and push the commit and the tag.
+3. The tag runs [`release.yml`](.github/workflows/release.yml): the checks and builds in
+   [`ci.yml`](.github/workflows/ci.yml) run again, then a GitHub release is published with exactly `AkulavLauncher-setup.exe`, `AkulavLauncher-linux-x64` and `AkulavLauncher-macos-arm64`,
+   plus `SHA256SUMS.txt` (which also covers the source archives). The notes come from the changelog.
 4. Installed launchers find the release on GitHub by themselves (checked at start and every 2 hours, or with
    *Check for updates*).
 
@@ -223,6 +226,8 @@ On Windows, `--legacy-ui` opens the egui window that Linux and macOS use.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works inside and where each piece of the code lives
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
+- [docs/API.md](docs/API.md): the API reference: the modpack list and pack archive formats, the services it calls, the command line and the update check
+- [docs/RELEASING.md](docs/RELEASING.md): versions, the changelog, and how a tag becomes a GitHub release with checksums
 - [CLAUDE.md](CLAUDE.md): notes and rules for working on the code
 
 ## 🙏 Credits

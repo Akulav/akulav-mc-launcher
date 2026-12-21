@@ -28,7 +28,8 @@ git is not on PATH on the dev machine: use GitHub Desktop's
   `widgets.rs`). A feature that changes what the window shows goes into both
 - `src/launcher/hardware.rs` — Java and GPU detection, the fast-GPU preference
 - `installer/akulav-launcher.iss` — Inno Setup script. **Never change its AppId.**
-- `.github/workflows/build.yml` — tests, then builds and publishes the release
+- `.github/workflows/ci.yml` — tests and builds on every push; `release.yml` publishes a release when a `vX.Y.Z` tag
+  is pushed (docs/RELEASING.md: commit `vX.Y.Z: <summary>`, tag, push the tag; files + `SHA256SUMS.txt`)
 
 ## Conventions & gotchas
 

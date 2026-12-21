@@ -1,6 +1,6 @@
 [package]
 name = "akulav-launcher"
-version = "12.0.1"
+version = "12.0.2"
 edition = "2021"
 authors = ["Akulav"]
 description = "Akulav Launcher - a lightweight Minecraft modpack launcher, made by Akulav"
