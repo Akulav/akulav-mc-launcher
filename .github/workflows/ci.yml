@@ -88,27 +88,3 @@ jobs:
           name: AkulavLauncher-linux-x64
           path: AkulavLauncher-linux-x64
           if-no-files-found: error
-
-  macos:
-    name: macOS Apple Silicon
-    needs: version
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Test
-        run: cargo test --release
-      - name: Build
-        run: |
-          cargo build --release --target aarch64-apple-darwin
-          cp target/aarch64-apple-darwin/release/AkulavLauncher AkulavLauncher-macos-arm64
-          chmod +x AkulavLauncher-macos-arm64
-          codesign --force -s - AkulavLauncher-macos-arm64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AkulavLauncher-macos-arm64
-          path: AkulavLauncher-macos-arm64
-          if-no-files-found: error

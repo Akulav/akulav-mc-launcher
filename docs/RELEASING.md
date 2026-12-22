@@ -19,9 +19,9 @@ A push to `main` only runs the checks; **the tag is what publishes**. Pushing it
 
 1. [`ci.yml`](../.github/workflows/ci.yml) runs again as a reusable workflow: the checks, then the builds, which leave the release files as artifacts;
 2. `version.sh vX.Y.Z` checks that the tag equals the version file and that `CHANGELOG.md` has that version's section, which becomes the release notes;
-3. the release must hold exactly the files below, no more and no fewer;
-4. **`SHA256SUMS.txt`** is made: the SHA-256 of every release file and of GitHub's two source archives (`akulav-mc-launcher-X.Y.Z.zip`, `akulav-mc-launcher-X.Y.Z.tar.gz`), downloaded exactly as the release page serves them;
-5. `gh release create` publishes "Akulav Launcher vX.Y.Z" with the files, `SHA256SUMS.txt` and a downloads list in the notes. GitHub attaches **Source code (zip)** and **Source code (tar.gz)** itself.
+3. the two builds get their release names (below);
+4. **`akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt`** is made: the SHA-256 of every release file and of GitHub's two source archives (`akulav-mc-launcher-X.Y.Z.zip`, `akulav-mc-launcher-X.Y.Z.tar.gz`), downloaded exactly as the release page serves them;
+5. `gh release create` publishes "Akulav Launcher vX.Y.Z" with the files, the checksums and a downloads list in the notes. GitHub attaches **Source code (zip)** and **Source code (tar.gz)** itself.
 
 ### Release files
 
@@ -29,17 +29,18 @@ One file per system, the same file installs and updates:
 
 | File | System |
 |---|---|
-| `AkulavLauncher-setup.exe` | Windows x64: Inno Setup, installs and updates |
-| `AkulavLauncher-linux-x64` | Linux x64 (glibc 2.28+): the program, installs itself |
-| `AkulavLauncher-macos-arm64` | macOS on Apple silicon: the program, installs itself |
-| `SHA256SUMS.txt` | SHA-256 of each file above and of the source archives |
+| `akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe` | Windows x64: Inno Setup, installs and updates |
+| `akulav-mc-launcher-X.Y.Z-linux-x64` | Linux x64 (glibc 2.28+): the program, installs itself |
+| `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt` | SHA-256 of each file above and of the source archives |
 
-**These names are API**: installed copies download their file by name and refuse it unless it matches its line in `SHA256SUMS.txt`. Never rename them. (The file keeps the name `SHA256SUMS.txt`, without the version the web apps put in theirs, because installed copies look for exactly that name.)
+**These names are API**: installed copies download their file by name and refuse it unless it matches its line in the checksums file. Never rename them.
+
+The pattern is `<repo>-X.Y.Z-<system>` in every Akulav repository. Up to 12.0.2 the files were called `AkulavLauncher-setup.exe`, `AkulavLauncher-linux-x64` and `SHA256SUMS.txt`, and those copies still look for these names, so `release.yml` publishes them too while its `OLD_NAMES` is `"true"`. Once it is `"false"`, a copy older than 12.1.0 has to be updated by hand.
 
 ## Checking a download
 
 ```bash
-sha256sum -c SHA256SUMS.txt --ignore-missing
+sha256sum -c akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt --ignore-missing
 ```
 
 (On Windows: `Get-FileHash <file> -Algorithm SHA256` and compare with the line in the file.)
@@ -49,4 +50,4 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 [`ci.yml`](../.github/workflows/ci.yml) runs on every push to `main` and every pull request:
 
 - **Version**: the same in every Akulav repository, `bash .github/scripts/version.sh`.
-- **Windows x64**, **Linux x64** (linked against an old glibc with Zig) and **macOS Apple Silicon**: tests and the release build; on Windows also the setup.
+- **Windows x64** and **Linux x64** (linked against an old glibc with Zig): tests and the release build; on Windows also the setup.

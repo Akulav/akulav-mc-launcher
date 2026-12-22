@@ -15,13 +15,14 @@ No spyware. No telemetry. No bloat. One file per system that installs and update
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)
-![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=flat-square&logo=apple&logoColor=white)
 ![Rust](https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white)
 ![License](https://img.shields.io/badge/license-source--available-5c6270?style=flat-square)
 
+[Features](#-features) · [Getting started](#-getting-started) · [Your data](#-where-your-data-lives) · [Command line](#%EF%B8%8F-command-line) · [Docs](#-documentation)
+
 ### [⬇ Download the latest release](https://github.com/Akulav/akulav-mc-launcher/releases/latest)
 
-<sub>Every version is a <a href="https://github.com/Akulav/akulav-mc-launcher/releases">GitHub Release</a> with one file per system, its source archives (.zip, .tar.gz) and <code>SHA256SUMS.txt</code> with the SHA-256 checksum of each.</sub>
+<sub>Every version is a <a href="https://github.com/Akulav/akulav-mc-launcher/releases">GitHub Release</a> with one file per system, its source archives (.zip, .tar.gz) and their SHA-256 checksums.</sub>
 
 </div>
 
@@ -33,11 +34,10 @@ One file per system. The same file installs the launcher the first time and upda
 
 | Platform | File | Notes |
 | :-- | :-- | :-- |
-| 🪟 **Windows 10 / 11** (x64) | [`AkulavLauncher-setup.exe`](https://github.com/Akulav/akulav-mc-launcher/releases/latest/download/AkulavLauncher-setup.exe) | Asks where to install. No admin rights needed. |
-| 🐧 **Linux** (x64) | [`AkulavLauncher-linux-x64`](https://github.com/Akulav/akulav-mc-launcher/releases/latest/download/AkulavLauncher-linux-x64) | glibc 2.28+, OpenGL, X11 or Wayland |
-| 🍎 **macOS** (Apple Silicon) | [`AkulavLauncher-macos-arm64`](https://github.com/Akulav/akulav-mc-launcher/releases/latest/download/AkulavLauncher-macos-arm64) | macOS 12+ |
+| 🪟 **Windows 10 / 11** (x64) | [`akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe`](https://github.com/Akulav/akulav-mc-launcher/releases/latest) | Asks where to install. No admin rights needed. |
+| 🐧 **Linux** (x64) | [`akulav-mc-launcher-X.Y.Z-linux-x64`](https://github.com/Akulav/akulav-mc-launcher/releases/latest) | glibc 2.28+, OpenGL, X11 or Wayland |
 
-Every release also ships `SHA256SUMS.txt` so you can verify your download.
+Every release also has `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt`, so you can check your download.
 
 ## ✨ Features
 
@@ -88,7 +88,7 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 ## 🚀 Getting started
 
 ### Windows
-1. Download **`AkulavLauncher-setup.exe`** and run it.
+1. Download **`akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe`** and run it.
 2. Pick the install folder (default `%LOCALAPPDATA%\Programs\AkulavLauncher`, any folder you can write to works,
    e.g. `D:\Games\AkulavLauncher`). It adds Start-menu and (optional) Desktop shortcuts and an entry in
    *Settings → Apps*.
@@ -99,8 +99,8 @@ modpacks and worlds.
 
 ### Linux
 ```bash
-chmod +x AkulavLauncher-linux-x64
-./AkulavLauncher-linux-x64
+chmod +x akulav-mc-launcher-*-linux-x64
+./akulav-mc-launcher-*-linux-x64
 ```
 It asks for an install folder (default `~/.local/share/AkulavLauncher`), copies itself there and adds an app-menu
 entry with icon, a Desktop shortcut and an `akulav-launcher` terminal command. *Just run it* skips installing.
@@ -109,14 +109,6 @@ Uninstall from *Settings → Storage* or with `akulav-launcher --uninstall`.
 
 Needs glibc 2.28+ (Ubuntu 20.04, Debian 10, Fedora 29, Mint 20 or newer). Mojang ships no ARM Linux Java, so ARM needs a custom Java path.
 
-### macOS (Apple Silicon)
-```bash
-chmod +x AkulavLauncher-macos-arm64
-xattr -d com.apple.quarantine AkulavLauncher-macos-arm64
-./AkulavLauncher-macos-arm64
-```
-It asks for an install folder (default `~/Applications/Akulav Launcher`) and creates `Akulav Launcher.app` there.
-
 > 💡 Want it portable? Put an empty `portable.txt` next to the program (or start it with `--portable`): it then keeps
 > its data next to itself and never offers to install.
 
@@ -124,8 +116,8 @@ It asks for an install folder (default `~/Applications/Akulav Launcher`) and cre
 
 **In the install folder you chose**, next to the program. Install on `D:\Games\AkulavLauncher` and every modpack, world,
 Java runtime and download goes to `D:\Games\AkulavLauncher` too; nothing goes to `%APPDATA%`, `~/.local/share` or other
-system folders. The folder is remembered (Windows: by the setup; Linux/macOS: in `~/.config/akulav-launcher/install-dir`
-or `~/Library/Application Support/akulav-launcher/install-dir`), so updates keep everything in place. Coming from
+system folders. The folder is remembered (Windows: by the setup; Linux: in `~/.config/akulav-launcher/install-dir`),
+so updates keep everything in place. Coming from
 a launcher before 11.0? Install 11.1.1 first: it moves your old data from `%APPDATA%\AkulavLauncher` into the install
 folder.
 
@@ -153,7 +145,7 @@ AkulavLauncher.exe --cli launch "GoldenEra - Ultimate" [--user NAME] [--ram 6144
 | Flag | Meaning |
 | :-- | :-- |
 | `--version` | Print the version and exit |
-| `--here` | Run without offering to install (Linux/macOS) |
+| `--here` | Run without offering to install (Linux) |
 | `--portable` | Keep data next to the program, never install |
 | `--uninstall` | Remove the installed launcher (Windows: starts the uninstaller) |
 
@@ -163,7 +155,7 @@ AkulavLauncher.exe --cli launch "GoldenEra - Ultimate" [--user NAME] [--ram 6144
 ### Remote files
 
 - Modpack list: `https://akulav.com/shared/aa7e873115b2344cc291045b` (can be overridden in Settings)
-- Launcher updates (11.0+): the latest GitHub release of this repository, verified against its `SHA256SUMS.txt`
+- Launcher updates (11.0+): the latest GitHub release of this repository, verified against its checksums
 
 `modpacks.json` entries can optionally include a `"Description"` shown on the pack page:
 
@@ -189,19 +181,19 @@ Releases follow the convention shared by every Akulav app ([docs/RELEASING.md](d
 1. Bump `version` in `Cargo.toml` and date its section in [`CHANGELOG.md`](CHANGELOG.md).
 2. Commit as `vX.Y.Z: …`, tag `vX.Y.Z` and push the commit and the tag.
 3. The tag runs [`release.yml`](.github/workflows/release.yml): the checks and builds in
-   [`ci.yml`](.github/workflows/ci.yml) run again, then a GitHub release is published with exactly `AkulavLauncher-setup.exe`, `AkulavLauncher-linux-x64` and `AkulavLauncher-macos-arm64`,
-   plus `SHA256SUMS.txt` (which also covers the source archives). The notes come from the changelog.
+   [`ci.yml`](.github/workflows/ci.yml) run again, then a GitHub release is published with `akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe`, `akulav-mc-launcher-X.Y.Z-linux-x64`
+   and `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt` (which also covers the source archives). The notes come from the changelog.
 4. Installed launchers find the release on GitHub by themselves (checked at start and every 2 hours, or with
    *Check for updates*).
 
 ### How updates are applied
 
 When the latest release is newer than the running launcher, the title bar shows *Update available*. One click downloads
-this system's file and checks it against `SHA256SUMS.txt`; *Restart & update* then
+this system's file and checks it against the release's checksums; *Restart & update* then
 
 - **Windows:** runs `AkulavLauncher-setup.exe /VERYSILENT /UPDATE` with the current install folder. The setup closes the
   launcher, installs into the same folder and starts the new version.
-- **Linux / macOS:** swaps the binary in the install folder in place (re-signing the app on macOS) and restarts.
+- **Linux:** swaps the binary in the install folder in place and restarts.
 
 ### Building from source
 
@@ -218,7 +210,7 @@ iscc /DAppVersion=11.0.1 /DSourceExe=%CD%\target\release\AkulavLauncher.exe inst
 It writes `dist\AkulavLauncher-setup.exe`. For a Linux binary that runs on older distros:
 `pip install ziglang && cargo install cargo-zigbuild`, then `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
 Debug builds never offer to install themselves (pass `--here` to a release build for the same). `cargo test` runs the unit tests.
-On Windows, `--legacy-ui` opens the egui window that Linux and macOS use.
+On Windows, `--legacy-ui` opens the egui window that Linux use.
 
 </details>
 

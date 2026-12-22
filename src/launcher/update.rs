@@ -1,12 +1,12 @@
 //! Launcher update check against GitHub releases.
 //!
-//! Every release carries exactly one file per OS plus `SHA256SUMS.txt`:
+//! Every release carries one file per OS plus the checksums, named like in every Akulav repository:
 //!
-//! | OS            | asset                        | applied by                                   |
-//! | ------------- | ---------------------------- | -------------------------------------------- |
-//! | Windows x64   | `AkulavLauncher-setup.exe`   | running the setup silently in update mode    |
-//! | Linux x64     | `AkulavLauncher-linux-x64`   | swapping the binary in the install folder    |
-//! | macOS arm64   | `AkulavLauncher-macos-arm64` | swapping the binary inside the app bundle    |
+//! | OS          | asset | applied by |
+//! | ----------- | ----- | ---------- |
+//! | Windows x64 | `akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe` | running the setup silently in update mode |
+//! | Linux x64   | `akulav-mc-launcher-X.Y.Z-linux-x64` | swapping the binary in the install folder |
+//! | all         | `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt` | checked before anything is applied |
 //!
 //! An update is only offered when the release has a checksum for this OS's file. Downloading and
 //! applying is done by [`super::install`].
@@ -21,10 +21,19 @@ pub const AUTHOR: &str = "Akulav";
 pub const REPO_URL: &str = env!("CARGO_PKG_REPOSITORY");
 pub const LATEST_RELEASE_API: &str = "https://api.github.com/repos/Akulav/akulav-mc-launcher/releases/latest";
 
-pub const ASSET_WINDOWS: &str = "AkulavLauncher-setup.exe";
-pub const ASSET_LINUX: &str = "AkulavLauncher-linux-x64";
-pub const ASSET_MACOS: &str = "AkulavLauncher-macos-arm64";
-pub const ASSET_SUMS: &str = "SHA256SUMS.txt";
+/// The setup's name on disk (as built, and as the updater saves it).
+pub const SETUP_NAME: &str = "AkulavLauncher-setup.exe";
+
+/// Release file names are `<repo>-<version><suffix>`. Installed copies look for them: never change them.
+const ASSET_PREFIX: &str = "akulav-mc-launcher";
+const WINDOWS_SUFFIX: &str = "-windows-x64-setup.exe";
+const LINUX_SUFFIX: &str = "-linux-x64";
+const SUMS_SUFFIX: &str = "-SHA256SUMS.txt";
+
+/// `akulav-mc-launcher-12.1.0-linux-x64` for ("12.1.0", "-linux-x64").
+fn asset_name(version: &str, suffix: &str) -> String {
+    format!("{ASSET_PREFIX}-{version}{suffix}")
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UpdateInfo {
@@ -33,14 +42,12 @@ pub struct UpdateInfo {
     pub sha256: String,
 }
 
-/// The release file for this OS, or `None` where no build is published.
-pub fn this_os_asset() -> Option<&'static str> {
+/// The ending of this OS's release file, or `None` where no build is published.
+pub fn this_os_suffix() -> Option<&'static str> {
     if cfg!(all(windows, target_arch = "x86_64")) {
-        Some(ASSET_WINDOWS)
+        Some(WINDOWS_SUFFIX)
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some(ASSET_LINUX)
-    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        Some(ASSET_MACOS)
+        Some(LINUX_SUFFIX)
     } else {
         None
     }
@@ -64,7 +71,7 @@ pub fn is_newer(remote: &str, current: &str) -> bool {
     false
 }
 
-/// Find `name` in a `SHA256SUMS.txt` (`<hex>  <name>` or `<hex> *<name>`).
+/// Find `name` in a checksum list (`<hex>  <name>` or `<hex> *<name>`).
 pub fn find_sum(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|l| {
         let mut it = l.split_whitespace();
@@ -91,29 +98,40 @@ struct GhRelease {
     assets: Vec<GhAsset>,
 }
 
-/// Asset URLs of `release` for `asset`, or `None` when the release isn't usable.
-fn pick(release: &GhRelease, asset: &str) -> Option<(String, String, String)> {
+/// A usable release: its version, and this OS's file with its checksum list.
+struct Picked {
+    version: String,
+    asset: String,
+    file_url: String,
+    sums_url: String,
+}
+
+/// The file ending in `suffix` of `release`, or `None` when the release isn't usable.
+fn pick(release: &GhRelease, suffix: &str) -> Option<Picked> {
     if release.draft || release.prerelease {
         return None;
     }
-    let file = release.assets.iter().find(|a| a.name == asset)?;
-    let sums = release.assets.iter().find(|a| a.name == ASSET_SUMS)?;
     let version = release.tag_name.trim_start_matches(['v', 'V']).to_string();
-    Some((version, file.browser_download_url.clone(), sums.browser_download_url.clone()))
+    let asset = asset_name(&version, suffix);
+    let mut usable = release.assets.iter();
+    let file_url = usable.clone().find(|a| a.name == asset)?.browser_download_url.clone();
+    let sums_name = asset_name(&version, SUMS_SUFFIX);
+    let sums_url = usable.find(|a| a.name == sums_name)?.browser_download_url.clone();
+    Some(Picked { version, asset, file_url, sums_url })
 }
 
 /// Newer release for this OS, if any.
 pub async fn check(client: &reqwest::Client) -> Result<Option<UpdateInfo>> {
-    let Some(asset) = this_os_asset() else { return Ok(None) };
+    let Some(suffix) = this_os_suffix() else { return Ok(None) };
     // AKULAV_UPDATE_URL points a test build at another releases/latest-style JSON document.
     let url = std::env::var("AKULAV_UPDATE_URL").unwrap_or_else(|_| LATEST_RELEASE_API.to_string());
     let release: GhRelease = net::get_json(client, &url).await.context("could not reach GitHub")?;
-    let Some((version, file_url, sums_url)) = pick(&release, asset) else { return Ok(None) };
+    let Some(Picked { version, asset, file_url, sums_url }) = pick(&release, suffix) else { return Ok(None) };
     if !is_newer(&version, CURRENT_VERSION) {
         return Ok(None);
     }
     let sums = net::get_text(client, &sums_url).await?;
-    let sha256 = find_sum(&sums, asset).ok_or_else(|| anyhow!("release {version} has no checksum for {asset}"))?;
+    let sha256 = find_sum(&sums, &asset).ok_or_else(|| anyhow!("release {version} has no checksum for {asset}"))?;
     Ok(Some(UpdateInfo { version, url: file_url, sha256 }))
 }
 
@@ -133,25 +151,33 @@ mod tests {
     #[test]
     fn sums_parsing() {
         let a = "a".repeat(64);
-        let s = format!("{a}  {ASSET_WINDOWS}\n{} *{ASSET_LINUX}\n", "B".repeat(64));
-        assert_eq!(find_sum(&s, ASSET_WINDOWS), Some(a));
-        assert_eq!(find_sum(&s, ASSET_LINUX), Some("b".repeat(64)));
-        assert_eq!(find_sum(&s, ASSET_MACOS), None);
+        let (win, linux) = (asset_name("12.1.0", WINDOWS_SUFFIX), asset_name("12.1.0", LINUX_SUFFIX));
+        let s = format!("{a}  {win}\n{} *{linux}\n", "B".repeat(64));
+        assert_eq!(find_sum(&s, &win), Some(a));
+        assert_eq!(find_sum(&s, &linux), Some("b".repeat(64)));
+        assert_eq!(find_sum(&s, "akulav-mc-launcher-other"), None);
         assert_eq!(find_sum("zz  x\n", "x"), None);
     }
 
     #[test]
     fn picks_release_assets() {
-        let json = format!(
-            r#"{{"tag_name":"10.3.0","assets":[
-                {{"name":"{ASSET_WINDOWS}","browser_download_url":"https://x/setup.exe"}},
-                {{"name":"{ASSET_SUMS}","browser_download_url":"https://x/sums"}}]}}"#
+        // written out in full: these names are what release.yml publishes
+        let json = r#"{"tag_name":"v12.1.0","assets":[
+            {"name":"AkulavLauncher-setup.exe","browser_download_url":"https://x/old"},
+            {"name":"SHA256SUMS.txt","browser_download_url":"https://x/oldsums"},
+            {"name":"akulav-mc-launcher-12.1.0-windows-x64-setup.exe","browser_download_url":"https://x/setup.exe"},
+            {"name":"akulav-mc-launcher-12.1.0-SHA256SUMS.txt","browser_download_url":"https://x/sums"}]}"#;
+        let r: GhRelease = serde_json::from_str(json).unwrap();
+        let p = pick(&r, WINDOWS_SUFFIX).unwrap();
+        assert_eq!(
+            (p.version.as_str(), p.file_url.as_str(), p.sums_url.as_str()),
+            ("12.1.0", "https://x/setup.exe", "https://x/sums")
         );
-        let r: GhRelease = serde_json::from_str(&json).unwrap();
-        let (v, file, sums) = pick(&r, ASSET_WINDOWS).unwrap();
-        assert_eq!((v.as_str(), file.as_str(), sums.as_str()), ("10.3.0", "https://x/setup.exe", "https://x/sums"));
-        assert!(pick(&r, ASSET_LINUX).is_none(), "no file for this OS: no update");
+        assert_eq!(p.asset, "akulav-mc-launcher-12.1.0-windows-x64-setup.exe");
+        let other: GhRelease = serde_json::from_str(&json.replace("v12.1.0", "v99.0.0")).unwrap();
+        assert!(pick(&other, WINDOWS_SUFFIX).is_none(), "files of another version are not this release's");
+        assert!(pick(&r, LINUX_SUFFIX).is_none(), "no file for this OS: no update");
         let pre: GhRelease = serde_json::from_str(&json.replace("\"tag_name\"", "\"prerelease\":true,\"tag_name\"")).unwrap();
-        assert!(pick(&pre, ASSET_WINDOWS).is_none());
+        assert!(pick(&pre, WINDOWS_SUFFIX).is_none());
     }
 }

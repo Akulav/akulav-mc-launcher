@@ -4,7 +4,7 @@ How the launcher is put together. What it does for players is in the [README](..
 
 ## Overview
 
-One Rust program with a window and a `--cli` mode. On Windows the window is [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (`gui/`); on Linux and macOS, and with `--legacy-ui` on Windows, it is [egui](https://github.com/emilk/egui) (`ui/`). The UI thread only
+One Rust program with a window and a `--cli` mode. On Windows the window is [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (`gui/`); on Linux, and with `--legacy-ui` on Windows, it is [egui](https://github.com/emilk/egui) (`ui/`). The UI thread only
 draws; everything slow (pack lists, downloads, installs, launching Java) runs as background jobs that report back
 through events.
 
@@ -34,8 +34,8 @@ flowchart LR
 | `settings.rs` | Launcher settings: player name, RAM, JVM arguments, resolution, what happens after launch, a custom pack list or Java |
 | `skins.rs` | Skin lookup for the avatar: the Mojang profile, then Ely.by, cached for a few hours |
 | `system.rs` | Memory size, opening folders, the click sound |
-| `update.rs` | Update check against GitHub releases (one file per OS plus `SHA256SUMS.txt`) |
-| `install/` | Installing, updating and removing the launcher itself: Inno Setup on Windows, self-install on Linux / macOS |
+| `update.rs` | Update check against GitHub releases (one file per OS plus the checksums) |
+| `install/` | Installing, updating and removing the launcher itself: Inno Setup on Windows, self-install on Linux |
 
 ### `launcher/minecraft/`: running the game
 
@@ -63,7 +63,7 @@ save settings, and the session clock ticks once a second only while a game runs,
 redrawn at all (a debug build with `AKULAV_TRACE_RENDER=1` prints every redraw; `AKULAV_UI_PAGE=console`,
 `settings:<tab>` or `drawer` opens a page at start).
 
-### `ui/`: the egui window (Linux, macOS, `--legacy-ui`)
+### `ui/`: the egui window (Linux, `--legacy-ui`)
 
 | File | Role |
 |---|---|
@@ -96,6 +96,6 @@ for the exact layout.
 
 ## Releases
 
-A release carries exactly one file per OS plus `SHA256SUMS.txt`: `AkulavLauncher-setup.exe` (Windows, Inno Setup
-`installer/akulav-launcher.iss`) and a self-installing program for Linux x64 and macOS (Apple Silicon). The same
+A release carries exactly one file per OS plus the checksums: the setup (Windows, Inno Setup
+`installer/akulav-launcher.iss`) and a self-installing program for Linux x64. The same
 file installs and updates. Installed copies check GitHub, verify the download against the checksums and apply it.

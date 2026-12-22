@@ -4,6 +4,16 @@ All notable changes to Akulav Launcher are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Older versions are described on the
 [releases page](https://github.com/Akulav/akulav-mc-launcher/releases).
 
+## [12.1.0] - 2026-12-22
+
+### Changed
+
+- Release files are named the same way in every Akulav project: `akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe`, `akulav-mc-launcher-X.Y.Z-linux-x64` and `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt`. The app looks for these names from now on. This release also carries the old names, so installed copies update to it as usual.
+
+### Removed
+
+- macOS builds: releases are for Windows and Linux only. Installed macOS copies keep working but get no more updates.
+
 ## [12.0.2] - 2026-12-21
 
 ### Added

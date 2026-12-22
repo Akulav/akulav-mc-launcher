@@ -8,7 +8,7 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 
 use super::{installed_root, Offer};
-use crate::launcher::update::{ASSET_WINDOWS, CURRENT_VERSION};
+use crate::launcher::update::{SETUP_NAME, CURRENT_VERSION};
 
 /// Inno Setup `AppId` from the .iss file; Inno keeps the chosen folder in this uninstall key.
 pub const INNO_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{7FBF629D-D100-4E71-AE93-4977A99B250F}_is1";
@@ -33,7 +33,7 @@ pub fn on_installed_start(root: &Path) {
 }
 
 pub fn install_and_launch(_root: &Path, _args: &[&str]) -> Result<()> {
-    bail!("on Windows, install with {ASSET_WINDOWS}")
+    bail!("on Windows, install with {SETUP_NAME}")
 }
 
 /// The setup is downloaded into the launcher's own folder (`cache\update`), never `%TEMP%`.
@@ -41,7 +41,7 @@ pub fn staging_path() -> Result<PathBuf> {
     let root = super::data_root().context("unknown launcher folder")?;
     let dir = root.join("cache").join("update");
     std::fs::create_dir_all(&dir)?;
-    Ok(dir.join(ASSET_WINDOWS))
+    Ok(dir.join(SETUP_NAME))
 }
 
 /// Run the setup silently in update mode. It installs into the same folder, closes this launcher

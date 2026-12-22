@@ -100,7 +100,7 @@ AkulavLauncher --cli launch "<pack name>" [--user NAME] [--ram MB] [--repair] [-
 | `--version` | Prints the version and exits |
 | `--legacy-ui` | Windows: open the egui window instead of GPUI |
 | `--installed`, `--updated-from <version>` | Set by the setup / self-installer / updater; the window greets a first start or says what changed |
-| `--portable`, `--here`, `--uninstall` | Run portable; don't offer to install this once; remove the installed app (Linux/macOS) |
+| `--portable`, `--here`, `--uninstall` | Run portable; don't offer to install this once; remove the installed app (Linux) |
 
 ## Environment variables
 
@@ -131,8 +131,8 @@ Everything lives under one data folder: the install folder, next to the program.
 
 `GET https://api.github.com/repos/Akulav/akulav-mc-launcher/releases/latest` (or `AKULAV_UPDATE_URL`): drafts and
 pre-releases ignored, the tag's `v` dropped, versions compared numerically. An update is offered only when the release
-has this system's file and its line in `SHA256SUMS.txt`; the download must match before the setup runs in update mode
-(Windows) or the program is swapped in place (Linux, macOS) and restarted with `--updated-from`.
+has this system's file and its line in the release's checksums; the download must match before the setup runs in update mode
+(Windows) or the program is swapped in place (Linux) and restarted with `--updated-from`.
 
 ### Release files
 
@@ -140,9 +140,8 @@ Their names are API: installed launchers download them by name. They never chang
 
 | File | System |
 |---|---|
-| `AkulavLauncher-setup.exe` | Windows x64: Inno Setup, installs and updates the same folder |
-| `AkulavLauncher-linux-x64` | Linux x64: the program, installs itself into a folder you pick |
-| `AkulavLauncher-macos-arm64` | macOS Apple Silicon: the program, installs itself as an `.app` |
-| `SHA256SUMS.txt` | SHA-256 of the three and of the source archives (`akulav-mc-launcher-X.Y.Z.zip`, `.tar.gz`) |
+| `akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe` | Windows x64: Inno Setup, installs and updates the same folder |
+| `akulav-mc-launcher-X.Y.Z-linux-x64` | Linux x64: the program, installs itself into a folder you pick |
+| `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt` | SHA-256 of the two and of the source archives (`akulav-mc-launcher-X.Y.Z.zip`, `.tar.gz`) |
 
 How releases are made: [RELEASING.md](RELEASING.md).
