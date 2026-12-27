@@ -36,7 +36,7 @@ git is not on PATH on the dev machine: use GitHub Desktop's
 - This is the reference install model the sibling apps copy: **everything the app writes lives in the install
   folder** (see `paths.rs` / `install/`), not the OS config or temp folders.
 - Release asset names (`akulav-mc-launcher-X.Y.Z-windows-x64-setup.exe`, `akulav-mc-launcher-X.Y.Z-linux-x64`,
-  `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt`; the pre-12.1.0 names too while `OLD_NAMES` is on) are read by installed copies' updater: keep them.
+  `akulav-mc-launcher-X.Y.Z-SHA256SUMS.txt`) are read by installed copies' updater: keep them.
 - Never block the UI thread on network or disk work; it goes through `jobs.rs`.
 - Version lives in `Cargo.toml`; note changes in `CHANGELOG.md` in the same commit. `Cargo.lock` is committed.
 - Linux-only code: cross-check it from Windows with `rustup target add x86_64-unknown-linux-gnu aarch64-apple-darwin`,

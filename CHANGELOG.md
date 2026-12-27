@@ -4,6 +4,14 @@ All notable changes to Akulav Launcher are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Older versions are described on the
 [releases page](https://github.com/Akulav/akulav-mc-launcher/releases).
 
+## [Unreleased]
+
+## [12.1.1] - 2026-12-27
+
+### Changed
+
+- Releases have one file per system. The second copies under the names from before 12.1.0 are gone: Akulav Launcher older than 12.1.0 can't update itself any more, download the current file once.
+
 ## [12.1.0] - 2026-12-22
 
 ### Changed

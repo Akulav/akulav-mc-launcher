@@ -22,7 +22,7 @@ env:
   NAME: Akulav Launcher
   WINDOWS: AkulavLauncher-setup.exe
   LINUX: AkulavLauncher-linux-x64
-  OLD_NAMES: "true"
+  OLD_NAMES: "false"
 
 jobs:
   checks:
