@@ -5,7 +5,7 @@ use egui_phosphor::regular as ph;
 use gpui::{div, img, linear_color_stop, linear_gradient, prelude::*, px, ClickEvent, Context, FontWeight, Window};
 
 use super::app::{wallpaper, JobKind, Launcher, LoadState, Page};
-use super::theme::{alpha, mix, GAP, R_LG, R_SM};
+use super::theme::{page_width, alpha, mix, GAP, R_LG, R_SM};
 use super::widgets::*;
 use crate::launcher::events::ProgressUnit;
 use crate::launcher::minecraft::loader::LoaderSpec;
@@ -64,8 +64,7 @@ impl Launcher {
                     .flex()
                     .gap(px(8.))
                     .mt(px(6.))
-                    .w_full()
-                    .max_w(px(560.))
+                    .w(px((page_width(window) - 64.).min(560.)))
                     .child(div().flex_1().min_w(px(0.)).child(self.list_url_input.clone()))
                     .child(button("add-list", &t, Kind::Primary, ph::PLUS, "Add", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.apply_list_url(cx);

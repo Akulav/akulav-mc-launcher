@@ -122,7 +122,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     on_pick: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Div {
     let on_pick = std::rc::Rc::new(on_pick);
-    div().flex().flex_wrap().rounded(px(R_SM)).bg(t.raised).children(options.iter().enumerate().map(
+    div().flex().flex_none().rounded(px(R_SM)).bg(t.raised).children(options.iter().enumerate().map(
         |(i, &(value, label))| {
             let selected = value == current;
             let on_pick = on_pick.clone();

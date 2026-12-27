@@ -6,6 +6,14 @@ All notable changes to Akulav Launcher are documented here. The format follows
 
 ## [Unreleased]
 
+## [12.2.2] - 2026-12-27
+
+### Fixed
+
+- Settings → About: "Check for updates" stuck out of its card.
+- The nickname was missing from its box in Settings in a small window.
+- The console's filter buttons broke into two rows in a small window.
+
 ## [12.2.1] - 2026-12-27
 
 ### Changed

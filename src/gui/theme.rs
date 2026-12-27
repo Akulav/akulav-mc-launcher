@@ -163,6 +163,14 @@ pub const FONT_ICONS: &str = "Phosphor";
 
 /// Dialogs.
 pub const R_XL: f32 = 16.0;
+/// The sidebar's width.
+pub const SIDEBAR: f32 = 216.0;
+
+/// The width of the page beside the sidebar. Columns get their width from this in pixels: with
+/// `w_full().max_w(…)` GPUI lays text out for the width before the maximum, and it runs out.
+pub fn page_width(window: &gpui::Window) -> f32 {
+    f32::from(window.viewport_size().width) - SIDEBAR - GAP
+}
 /// Panels and cards.
 pub const R_LG: f32 = 12.0;
 /// Buttons, fields and rows.

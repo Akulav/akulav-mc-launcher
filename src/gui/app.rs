@@ -15,7 +15,7 @@ use gpui::{
 
 use super::head;
 use super::input::{InputEvent, TextInput};
-use super::theme::{alpha, Theme, GAP, R_LG, R_SM, R_XL};
+use super::theme::{alpha, Theme, GAP, R_LG, R_SM, R_XL, SIDEBAR};
 use super::widgets::*;
 use super::CurrentTheme;
 use crate::launcher::events::{Cancel, Event, LogLevel, LogLine, LogSource, Progress, ProgressUnit, Reporter};
@@ -1049,7 +1049,7 @@ impl Launcher {
         div()
             .flex()
             .flex_col()
-            .w(px(216.))
+            .w(px(SIDEBAR))
             .flex_none()
             .h_full()
             .px(px(10.))

@@ -6,7 +6,7 @@ use gpui::{div, img, prelude::*, px, ClickEvent, Context, FontWeight, MouseButto
 
 use super::app::{Confirm, Launcher, SkinEntry, ToastKind};
 use super::home::MapArg;
-use super::theme::{R_LG, R_SM};
+use super::theme::{page_width, R_LG, R_SM};
 use super::widgets::*;
 use crate::launcher::hardware;
 use crate::launcher::settings::validate_username;
@@ -16,7 +16,7 @@ use crate::launcher::update;
 const TABS: [(&str, &str); 4] = [(ph::USER, "Account"), (ph::GAME_CONTROLLER, "Game"), (ph::SLIDERS_HORIZONTAL, "Launcher"), (ph::INFO, "About")];
 
 impl Launcher {
-    pub fn settings_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let tabs = div().flex().rounded(px(R_SM)).bg(t.raised).children(TABS.iter().enumerate().map(
             |(i, &(glyph, label))| {
@@ -50,7 +50,8 @@ impl Launcher {
             _ => self.about_tab(cx).into_any_element(),
         };
         // The title and the tabs stay; what scrolls goes under them.
-        let column = || div().mx_auto().w_full().max_w(px(776.)).px(px(28.));
+        let width = page_width(window).min(776.);
+        let column = || div().mx_auto().w(px(width)).px(px(28.));
         div()
             .size_full()
             .flex()
@@ -145,7 +146,7 @@ impl Launcher {
                         .min_w(px(0.))
                         .gap(px(8.))
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Nickname"))
-                        .child(div().w_full().max_w(px(300.)).child(self.name_input.clone()))
+                        .child(div().w(px(300.)).child(self.name_input.clone()))
                         .child(div().flex().items_center().gap(px(6.)).text_size(px(12.5)).text_color(color).child(icon(glyph, 14., color)).child(text))
                         .child(div().w_full().text_size(px(12.)).text_color(t.dim).child(
                             "Offline account. Skins are looked up by name on Mojang and Ely.by, the same places your pack's skin loader uses in game.",
@@ -391,6 +392,7 @@ impl Launcher {
                         .flex()
                         .flex_col()
                         .flex_1()
+                        .min_w(px(0.))
                         .gap(px(2.))
                         .child(title(&t, format!("Akulav Launcher {}", update::CURRENT_VERSION), 18.))
                         .child(div().text_size(px(12.5)).text_color(t.dim).child(format!("Made with love by {}. Source-available, no telemetry, written in Rust.", update::AUTHOR))),

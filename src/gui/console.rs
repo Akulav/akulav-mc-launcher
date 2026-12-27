@@ -8,7 +8,7 @@ use gpui::{div, prelude::*, px, uniform_list, ClickEvent, ClipboardItem, Context
 
 use super::app::{Launcher, ToastKind};
 use super::home::MapArg;
-use super::theme::{alpha, Theme, R_LG};
+use super::theme::{page_width, alpha, Theme, R_LG};
 use super::widgets::*;
 use crate::launcher::events::{LogLevel, LogLine, LogSource};
 use crate::launcher::system;
@@ -55,7 +55,7 @@ impl Launcher {
         idx
     }
 
-    pub fn console_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn console_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.unseen_errors = 0;
         let t = self.theme;
         let idx = self.visible_lines(cx);
@@ -83,7 +83,7 @@ impl Launcher {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(div().w(px(260.)).child(self.filter_input.clone()))
+            .child(div().flex_none().w(px(if page_width(window) < 860. { 180. } else { 260. })).child(self.filter_input.clone()))
             .child(segmented(
                 "level",
                 &t,
