@@ -69,6 +69,26 @@ fn load_window_state(paths: &Paths) -> Option<WindowState> {
     (s.width >= 400.0 && s.height >= 300.0).then_some(s)
 }
 
+/// Paint the title bar in the window's own background (Windows 11; older ones ignore it), so the
+/// window is one surface like Fast Apps' are.
+pub(crate) fn color_title_bar(window: &gpui::Window, theme: &Theme) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: *mut core::ffi::c_void, attribute: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+    }
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::Win32(h) = handle.as_raw() else { return };
+    let c: gpui::Rgba = theme.bg.into();
+    let byte = |v: f32| (v * 255.0).round() as u32;
+    let colorref = byte(c.r) | byte(c.g) << 8 | byte(c.b) << 16;
+    // SAFETY: the window is open, and the attribute is a 4-byte COLORREF that outlives the call.
+    unsafe {
+        DwmSetWindowAttribute(h.hwnd.get() as *mut _, DWMWA_CAPTION_COLOR, (&raw const colorref).cast(), 4);
+    }
+}
+
 pub(crate) fn save_window_state(paths: &Paths, bounds: WindowBounds) {
     let (b, maximized) = match bounds {
         WindowBounds::Windowed(b) => (b, false),
@@ -121,6 +141,7 @@ pub fn run(startup: StartupInfo) -> bool {
         let opened = cx.open_window(options, |window, cx| {
             let theme = Theme::for_appearance(window.appearance());
             cx.set_global(CurrentTheme(theme));
+            color_title_bar(window, &theme);
             cx.new(|cx| app::Launcher::new(window, cx, paths.clone(), startup.clone()))
         });
         match opened {

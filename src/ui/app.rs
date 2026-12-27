@@ -34,6 +34,8 @@ pub enum Page {
 pub enum JobKind {
     Launch,
     Repair,
+    /// Deleting files (a pack, the cache). Can't be cancelled.
+    Cleanup,
 }
 
 pub struct JobState {
@@ -298,7 +300,7 @@ impl LauncherApp {
         let _ = self.paths.ensure();
         self.reporter.info(format!("Data folder: {}", self.paths.root.display()));
         self.reload_modpacks();
-        jobs::spawn_update_check(self.rt.handle(), self.reporter.clone());
+        jobs::spawn_update_check(self.rt.handle(), self.reporter.clone(), false);
         jobs::spawn_hardware_scan(self.rt.handle(), self.reporter.clone());
         self.last_update_check = Instant::now();
     }
@@ -384,6 +386,25 @@ impl LauncherApp {
         ctx.request_repaint();
     }
 
+    /// Show that files are being deleted; the work ends in `JobDone` or `JobFailed`.
+    fn start_cleanup(&mut self, pack: String, stage: String) {
+        self.job = Some(JobState { cancel: Cancel::default(), pack, kind: JobKind::Cleanup, stage, progress: None, rate: RateMeter::default() });
+    }
+
+    /// The cache holds the running game's temporary folder, so it stays while something runs.
+    pub fn can_clear_cache(&self) -> bool {
+        !self.busy() && self.game.is_none()
+    }
+
+    pub fn clear_cache(&mut self) {
+        if self.can_clear_cache() {
+            // a launcher update that is downloading or waiting to be installed lives there too
+            let keep_update = matches!(self.update, UpdateState::Downloading { .. } | UpdateState::Ready { .. });
+            self.start_cleanup(String::new(), "Clearing the cache".into());
+            jobs::spawn_clear_cache(self.rt.handle(), self.paths.clone(), self.reporter.clone(), keep_update);
+        }
+    }
+
     fn handle_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
@@ -403,18 +424,23 @@ impl LauncherApp {
                     }
                 }
                 Event::Log(line) => self.push_log(line),
-                Event::ModpacksLoaded { result, from_cache } => match result {
+                // an answer for an address that was changed in the meantime
+                Event::ModpacksLoaded { url, .. } if url != self.list_url() => {}
+                Event::ModpacksLoaded { result, from_cache, .. } => match result {
                     Ok(list) => {
                         self.packs = list;
                         self.packs_state = LoadState::Ready;
                         self.packs_error = None;
                         self.packs_from_cache = from_cache;
                         if from_cache {
-                            self.toast(ToastKind::Warning, "Offline", "Couldn't reach the modpack server. Showing the last known list.");
+                            self.toast(ToastKind::Warning, "Modpack list not updated", "It couldn't be loaded, so this is the last known list.");
                         }
                     }
                     Err(e) => {
                         self.packs_state = LoadState::Failed;
+                        if !self.packs.is_empty() {
+                            self.toast(ToastKind::Error, "Couldn't load the modpack list", e.clone());
+                        }
                         self.packs_error = Some(e);
                     }
                 },
@@ -434,6 +460,8 @@ impl LauncherApp {
                         self.update = UpdateState::Available(info);
                     }
                 }
+                Event::UpdateChecked { error: None } => self.toast(ToastKind::Success, "You're up to date", format!("{} is the newest version.", update::CURRENT_VERSION)),
+                Event::UpdateChecked { error: Some(e) } => self.toast(ToastKind::Error, "Couldn't check for updates", e),
                 Event::UpdateProgress { done, total } => {
                     if let UpdateState::Downloading { done: d, total: t, .. } = &mut self.update {
                         *d = done;
@@ -498,7 +526,7 @@ impl LauncherApp {
                 Event::JobDone { message } => {
                     self.job = None;
                     self.installed = InstalledDb::load(&self.paths);
-                    self.toast(ToastKind::Success, "Done", message);
+                    self.toast(ToastKind::Success, message, "");
                 }
                 Event::GameExited { code, crash_report, played_secs } => {
                     if let Some(g) = self.game.take() {
@@ -733,7 +761,7 @@ impl LauncherApp {
         }
         if let Some((i, action)) = action_taken {
             match action {
-                ToastAction::OpenFile(p) => system::open_path(&p),
+                ToastAction::OpenFile(p) => system::open_file(&p),
                 ToastAction::ShowUpdate => self.show_update_dialog = true,
                 ToastAction::ShowConsole => {
                     self.page = Page::Console;
@@ -758,7 +786,7 @@ impl LauncherApp {
             ),
             Confirm::ResetSettings => (
                 "Reset all settings?".into(),
-                "Nickname, modpack source and every pack's settings go back to defaults. Installed packs are kept.".into(),
+                "Nickname, modpack source and every pack's settings go back to defaults. Installed packs and your play time are kept.".into(),
                 true,
                 "Reset",
             ),
@@ -808,17 +836,15 @@ impl LauncherApp {
             if yes {
                 self.click();
                 match confirm {
-                    Confirm::Uninstall(name) => match jobs::uninstall_pack(&self.paths, &name) {
-                        Ok(()) => {
-                            self.installed = InstalledDb::load(&self.paths);
-                            self.drawer_open = false;
-                            self.toast(ToastKind::Success, "Uninstalled", name);
+                    Confirm::Uninstall(name) => {
+                        self.drawer_open = false;
+                        if !self.busy() {
+                            self.start_cleanup(name.clone(), format!("Uninstalling {name}"));
+                            jobs::spawn_uninstall_pack(self.rt.handle(), self.paths.clone(), self.reporter.clone(), name);
                         }
-                        Err(e) => self.toast(ToastKind::Error, "Could not uninstall", format!("{e:#}")),
-                    },
+                    }
                     Confirm::ResetSettings => {
-                        let selected = self.settings.selected_pack.clone();
-                        self.settings = Settings { selected_pack: selected, ..Default::default() };
+                        self.settings = self.settings.reset(self.total_ram_mb);
                         self.list_url_edit.clear();
                         self.java_edit.clear();
                         self.save_settings_now();
@@ -903,7 +929,7 @@ impl LauncherApp {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
                 ui.painter().rect_filled(r, CornerRadius::same(R_MD), with_alpha(ACCENT, 40));
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, ph::ROCKET_LAUNCH, regular(24.0), ACCENT);
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, ph::ROCKET_LAUNCH, regular(24.0), ACCENT_HI);
                 ui.vertical(|ui| {
                     label_kicker(ui, "Launcher update");
                     ui.label(RichText::new(format!("Version {}", info.version)).font(bold(20.0)));
@@ -1129,7 +1155,7 @@ impl eframe::App for LauncherApp {
         self.tick_skin_lookup(ctx);
         if self.last_update_check.elapsed() > Duration::from_secs(2 * 3600) {
             self.last_update_check = Instant::now();
-            jobs::spawn_update_check(self.rt.handle(), self.reporter.clone());
+            jobs::spawn_update_check(self.rt.handle(), self.reporter.clone(), false);
         }
 
         // Windows 11's navigation pane: flat on the window background, no card around it.
@@ -1213,7 +1239,7 @@ fn nav_item(ui: &mut egui::Ui, icon: &str, label: &str, active: bool, badge: Opt
         p.rect_filled(pill, CornerRadius::same(2), ACCENT);
     }
     let fg = lerp_color(lerp_color(lerp_color(MUTED, TEXT, 0.55), TEXT, hover), TEXT, act);
-    p.text(rect.left_center() + vec2(18.0, 0.0), Align2::LEFT_CENTER, icon, regular(19.0), if active { ACCENT } else { fg });
+    p.text(rect.left_center() + vec2(18.0, 0.0), Align2::LEFT_CENTER, icon, regular(19.0), if active { ACCENT_HI } else { fg });
     p.text(rect.left_center() + vec2(48.0, 0.0), Align2::LEFT_CENTER, label, semibold(14.5), fg);
     if let Some((text, color)) = badge {
         let g = p.layout_no_wrap(text, bold(11.0), ON_ACCENT);

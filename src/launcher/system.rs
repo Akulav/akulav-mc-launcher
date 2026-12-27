@@ -16,6 +16,11 @@ pub fn open_path(path: &Path) {
     let _ = open::that_detached(path);
 }
 
+/// Open a file with its program. Unlike [`open_path`], one that is gone isn't made into a folder.
+pub fn open_file(path: &Path) {
+    let _ = open::that_detached(path);
+}
+
 pub fn folder_size(path: &Path) -> u64 {
     fn walk(p: &Path) -> u64 {
         let Ok(rd) = std::fs::read_dir(p) else { return 0 };

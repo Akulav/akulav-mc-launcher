@@ -9,13 +9,13 @@ use crossbeam_channel::Receiver;
 use egui_phosphor::regular as ph;
 use futures::StreamExt;
 use gpui::{
-    actions, div, img, prelude::*, px, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat, KeyBinding, ObjectFit, RenderImage,
+    actions, div, img, prelude::*, px, AnyWindowHandle, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat, KeyBinding, ObjectFit, RenderImage,
     SharedString, Subscription, Task, UniformListScrollHandle, Window,
 };
 
 use super::head;
 use super::input::{InputEvent, TextInput};
-use super::theme::{Theme, R_LG, R_SM};
+use super::theme::{alpha, Theme, GAP, R_LG, R_SM, R_XL};
 use super::widgets::*;
 use super::CurrentTheme;
 use crate::launcher::events::{Cancel, Event, LogLevel, LogLine, LogSource, Progress, ProgressUnit, Reporter};
@@ -59,6 +59,8 @@ pub enum Page {
 pub enum JobKind {
     Launch,
     Repair,
+    /// Deleting files (a pack, the cache). Can't be cancelled.
+    Cleanup,
 }
 
 pub struct JobState {
@@ -166,7 +168,7 @@ pub enum LoadState {
     Failed,
 }
 
-/// Something only the window can do, queued by event handling and done on the next draw.
+/// Something only the window can do, asked for while events are handled.
 enum WindowCmd {
     Minimize,
     Restore,
@@ -228,6 +230,7 @@ pub struct Launcher {
     pub app_icon: Arc<Image>,
     pub theme: Theme,
     focus: FocusHandle,
+    window: AnyWindowHandle,
 
     pub skip_save: bool,
     dirty_generation: u64,
@@ -317,6 +320,7 @@ impl Launcher {
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
             this.theme = Theme::for_appearance(window.appearance());
             cx.set_global(CurrentTheme(this.theme));
+            super::color_title_bar(window, &this.theme);
             cx.notify();
         }));
         // Save settings and where the window is when it closes.
@@ -380,6 +384,7 @@ impl Launcher {
             app_icon: Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../../assets/icon.png").to_vec())),
             theme: Theme::for_appearance(window.appearance()),
             focus: cx.focus_handle(),
+            window: window.window_handle(),
             skip_save: false,
             dirty_generation: 0,
             name_generation: 0,
@@ -395,12 +400,12 @@ impl Launcher {
         let _ = app.paths.ensure();
         app.reporter.info(format!("Data folder: {}", app.paths.root.display()));
         app.reload_modpacks();
-        jobs::spawn_update_check(app.rt.handle(), app.reporter.clone());
+        jobs::spawn_update_check(app.rt.handle(), app.reporter.clone(), false);
         jobs::spawn_hardware_scan(app.rt.handle(), app.reporter.clone());
         // Look for a newer launcher every two hours while it stays open.
         app._tasks.push(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(2 * 3600)).await;
-            if this.update(cx, |this, _| jobs::spawn_update_check(this.rt.handle(), this.reporter.clone())).is_err() {
+            if this.update(cx, |this, _| jobs::spawn_update_check(this.rt.handle(), this.reporter.clone(), false)).is_err() {
                 break;
             }
         }));
@@ -422,6 +427,7 @@ impl Launcher {
                     app.settings_tab = tab.parse().unwrap_or(0);
                 }
                 ("drawer", _) => app.drawer_open = true,
+                ("confirm", _) => app.confirm = Some(Confirm::ResetSettings),
                 _ => {}
             }
         }
@@ -626,6 +632,32 @@ impl Launcher {
         cx.notify();
     }
 
+    /// Show that files are being deleted; `spawn` starts the work, which ends in `JobDone` or `JobFailed`.
+    fn start_cleanup(&mut self, pack: String, stage: String, cx: &mut Context<Self>, spawn: impl FnOnce(&Self)) {
+        if self.busy() {
+            return;
+        }
+        self.job = Some(JobState { cancel: Cancel::default(), pack, kind: JobKind::Cleanup, stage, progress: None, rate: RateMeter::default() });
+        spawn(self);
+        cx.notify();
+    }
+
+    /// The cache holds the running game's temporary folder, so it stays while something runs.
+    pub fn can_clear_cache(&self) -> bool {
+        !self.busy() && self.game.is_none()
+    }
+
+    pub fn clear_cache(&mut self, cx: &mut Context<Self>) {
+        if !self.can_clear_cache() {
+            return;
+        }
+        // a launcher update that is downloading or waiting to be installed lives there too
+        let keep_update = matches!(self.update, UpdateState::Downloading { .. } | UpdateState::Ready { .. });
+        self.start_cleanup(String::new(), "Clearing the cache".into(), cx, |this| {
+            jobs::spawn_clear_cache(this.rt.handle(), this.paths.clone(), this.reporter.clone(), keep_update);
+        });
+    }
+
     fn handle_events(&mut self, cx: &mut Context<Self>) {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
@@ -645,18 +677,23 @@ impl Launcher {
                     }
                 }
                 Event::Log(line) => self.push_log(line),
-                Event::ModpacksLoaded { result, from_cache } => match result {
+                // an answer for an address that was changed in the meantime
+                Event::ModpacksLoaded { url, .. } if url != self.list_url() => {}
+                Event::ModpacksLoaded { result, from_cache, .. } => match result {
                     Ok(list) => {
                         self.packs = list;
                         self.packs_state = LoadState::Ready;
                         self.packs_error = None;
                         self.packs_from_cache = from_cache;
                         if from_cache {
-                            self.toast(cx, ToastKind::Warning, "Offline", "Couldn't reach the modpack server. Showing the last known list.");
+                            self.toast(cx, ToastKind::Warning, "Modpack list not updated", "It couldn't be loaded, so this is the last known list.");
                         }
                     }
                     Err(e) => {
                         self.packs_state = LoadState::Failed;
+                        if !self.packs.is_empty() {
+                            self.toast(cx, ToastKind::Error, "Couldn't load the modpack list", e.clone());
+                        }
                         self.packs_error = Some(e);
                     }
                 },
@@ -676,6 +713,8 @@ impl Launcher {
                         self.update = UpdateState::Available(info);
                     }
                 }
+                Event::UpdateChecked { error: None } => self.toast(cx, ToastKind::Success, "You're up to date", format!("{} is the newest version.", update::CURRENT_VERSION)),
+                Event::UpdateChecked { error: Some(e) } => self.toast(cx, ToastKind::Error, "Couldn't check for updates", e),
                 Event::UpdateProgress { done, total } => {
                     if let UpdateState::Downloading { done: d, total: t, .. } = &mut self.update {
                         *d = done;
@@ -743,7 +782,7 @@ impl Launcher {
                 Event::JobDone { message } => {
                     self.job = None;
                     self.installed = InstalledDb::load(&self.paths);
-                    self.toast(cx, ToastKind::Success, "Done", message);
+                    self.toast(cx, ToastKind::Success, message, "");
                 }
                 Event::GameExited { code, crash_report, played_secs } => {
                     self.game_ticker = None;
@@ -781,7 +820,36 @@ impl Launcher {
                 }
             }
         }
+        self.run_window_cmds(cx);
         cx.notify();
+    }
+
+    /// Minimise, restore or close the window. Not left to the next draw: a minimised window isn't
+    /// drawn, so it would never come back when the game closes.
+    fn run_window_cmds(&mut self, cx: &mut Context<Self>) {
+        if self.window_cmds.is_empty() {
+            return;
+        }
+        let cmds = std::mem::take(&mut self.window_cmds);
+        let (handle, this) = (self.window, cx.weak_entity());
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                for cmd in cmds {
+                    match cmd {
+                        WindowCmd::Minimize => window.minimize_window(),
+                        WindowCmd::Restore => window.activate_window(),
+                        WindowCmd::Close => {
+                            let bounds = window.window_bounds();
+                            let _ = this.update(cx, |this, _| {
+                                super::save_window_state(&this.paths, bounds);
+                                this.skip_save = true;
+                            });
+                            window.remove_window();
+                        }
+                    }
+                }
+            });
+        });
     }
 
     fn push_log(&mut self, line: LogLine) {
@@ -798,7 +866,7 @@ impl Launcher {
 
     fn run_toast_action(&mut self, action: ToastAction, cx: &mut Context<Self>) {
         match action {
-            ToastAction::OpenFile(p) => system::open_path(&p),
+            ToastAction::OpenFile(p) => system::open_file(&p),
             ToastAction::ShowUpdate => self.show_update_dialog = true,
             ToastAction::ShowConsole => {
                 self.page = Page::Console;
@@ -812,17 +880,14 @@ impl Launcher {
         let Some(confirm) = self.confirm.take() else { return };
         self.click();
         match confirm {
-            Confirm::Uninstall(name) => match jobs::uninstall_pack(&self.paths, &name) {
-                Ok(()) => {
-                    self.installed = InstalledDb::load(&self.paths);
-                    self.drawer_open = false;
-                    self.toast(cx, ToastKind::Success, "Uninstalled", name);
-                }
-                Err(e) => self.toast(cx, ToastKind::Error, "Could not uninstall", format!("{e:#}")),
-            },
+            Confirm::Uninstall(name) => {
+                self.drawer_open = false;
+                self.start_cleanup(name.clone(), format!("Uninstalling {name}"), cx, |this| {
+                    jobs::spawn_uninstall_pack(this.rt.handle(), this.paths.clone(), this.reporter.clone(), name);
+                });
+            }
             Confirm::ResetSettings => {
-                let selected = self.settings.selected_pack.clone();
-                self.settings = Settings { selected_pack: selected, ..Default::default() };
+                self.settings = self.settings.reset(self.total_ram_mb);
                 for input in [&self.list_url_input, &self.java_input] {
                     input.update(cx, |i, cx| i.set_text("", cx));
                 }
@@ -831,6 +896,7 @@ impl Launcher {
                 self.jvm_input_pack = None;
                 self.save_settings_now();
                 self.reload_modpacks();
+                self.lookup_skin_soon(cx, Duration::ZERO);
                 self.toast(cx, ToastKind::Success, "Settings reset", "");
             }
             Confirm::UninstallLauncher => {
@@ -880,8 +946,8 @@ impl Launcher {
                         .flex()
                         .items_center()
                         .rounded_full()
-                        .bg(t.bad)
-                        .text_color(gpui::white())
+                        .bg(alpha(t.bad, 0.18))
+                        .text_color(t.bad)
                         .text_size(px(11.))
                         .font_weight(FontWeight::BOLD)
                         .child(errors.min(99).to_string())
@@ -890,24 +956,22 @@ impl Launcher {
                 Page::Console if playing => Some(div().size(px(8.)).rounded_full().bg(t.good).into_any_element()),
                 _ => None,
             };
-            let hover = t.surface_2;
+            let hover = t.hover;
             div()
                 .id(label)
-                .relative()
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .h(px(40.))
-                .px(px(14.))
+                .h(px(38.))
+                .px(px(12.))
                 .rounded(px(R_SM))
                 .cursor_pointer()
-                .when(active, |d| d.bg(t.accent_soft))
+                .when(active, |d| d.bg(t.raised))
                 .when(!active, |d| d.hover(move |s| s.bg(hover)))
                 .tooltip(tooltip(keys))
-                .child(icon(glyph, 19., if active { t.accent } else { t.text_2 }))
-                .child(div().flex_1().text_size(px(14.)).font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }).text_color(if active { t.text } else { t.text_2 }).child(label))
+                .child(icon(glyph, 18., if active { t.blue } else { t.dim }))
+                .child(div().flex_1().text_size(px(14.)).font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }).text_color(if active { t.text } else { t.dim }).child(label))
                 .children(badge)
-                .when(active, |d| d.child(div().absolute().left(px(0.)).top(px(12.)).w(px(3.)).h(px(16.)).rounded_full().bg(t.accent)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go(page, cx)))
         }).collect();
 
@@ -915,7 +979,7 @@ impl Launcher {
             UpdateState::None => None,
             UpdateState::Available(i) => Some((format!("Update {} available", i.version), t.warn)),
             UpdateState::Downloading { done, total, .. } => {
-                Some((if *total > 0 { format!("Downloading {:.0}%", *done as f32 * 100.0 / *total as f32) } else { "Downloading update…".into() }, t.accent))
+                Some((if *total > 0 { format!("Downloading {:.0}%", *done as f32 * 100.0 / *total as f32) } else { "Downloading update…".into() }, t.blue))
             }
             UpdateState::Ready { .. } => Some(("Restart to update".into(), t.good)),
             UpdateState::Failed { .. } => Some(("Update failed".into(), t.bad)),
@@ -923,8 +987,20 @@ impl Launcher {
         .map(|(text, color)| {
             div()
                 .id("update-chip")
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .h(px(38.))
+                .px(px(12.))
+                .rounded(px(R_SM))
+                .bg(alpha(color, 0.14))
                 .cursor_pointer()
-                .child(chip(&t, ph::ARROW_CIRCLE_UP, text, color))
+                .hover(move |s| s.bg(alpha(color, 0.22)))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color)
+                .child(icon(ph::ARROW_CIRCLE_UP, 18., color))
+                .child(div().min_w(px(0.)).truncate().child(text))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.show_update_dialog = true;
                     cx.notify();
@@ -938,33 +1014,27 @@ impl Launcher {
             .flex()
             .items_center()
             .gap(px(10.))
-            .p(px(10.))
-            .rounded(px(R_LG - 4.))
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.border)
+            .p(px(8.))
+            .rounded(px(R_SM))
             .cursor_pointer()
-            .hover({
-                let b = t.border_strong;
-                move |s| s.border_color(b)
-            })
+            .hover(move |s| s.bg(t.hover))
             .tooltip(tooltip("Edit profile"))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.settings_tab = 0;
                 this.go(Page::Settings, cx);
             }))
-            .child(img(head).size(px(46.)).flex_none())
+            .child(img(head).size(px(40.)).flex_none())
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .min_w(px(0.))
-                    .child(div().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).text_color(if valid.is_ok() { t.text } else { t.bad }).truncate().child(if self.settings.username.is_empty() {
+                    .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(if valid.is_ok() { t.text } else { t.bad }).truncate().child(if self.settings.username.is_empty() {
                         "No nickname".to_string()
                     } else {
                         self.settings.username.clone()
                     }))
-                    .child(div().text_size(px(12.)).text_color(if valid.is_ok() { t.text_3 } else { t.bad }).truncate().child(match valid {
+                    .child(div().text_size(px(12.)).text_color(if valid.is_ok() { t.dim } else { t.bad }).truncate().child(match valid {
                         Ok(()) => "Offline account",
                         Err(e) => e,
                     })),
@@ -973,63 +1043,58 @@ impl Launcher {
         div()
             .flex()
             .flex_col()
-            .w(px(248.))
+            .w(px(216.))
             .flex_none()
             .h_full()
-            .p(px(14.))
+            .px(px(10.))
+            .pt(px(6.))
+            .pb(px(12.))
             .gap(px(4.))
-            .bg(t.sidebar)
-            .border_r_1()
-            .border_color(t.border)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .px(px(6.))
-                    .pt(px(4.))
+                    .px(px(8.))
                     .pb(px(14.))
-                    .child(img(self.app_icon.clone()).size(px(34.)).flex_none())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child("Akulav Launcher"))
-                            .child(div().text_size(px(11.5)).text_color(t.text_3).child("Minecraft modpacks")),
-                    ),
+                    .child(img(self.app_icon.clone()).size(px(28.)).flex_none())
+                    .child(title(&t, "Akulav Launcher", 16.)),
             )
             .children(items)
-            .children(update_chip.map(|c| div().pt(px(8.)).px(px(4.)).child(c)))
+            .children(update_chip.map(|c| div().pt(px(8.)).child(c)))
             .child(div().flex_1())
             .child(profile)
             .child(
                 div()
                     .id("credit")
-                    .mt(px(8.))
+                    .mt(px(4.))
+                    .px(px(12.))
                     .flex()
-                    .justify_center()
-                    .gap(px(4.))
-                    .text_size(px(11.))
-                    .text_color(t.text_3)
+                    .items_center()
+                    .gap(px(5.))
+                    .text_size(px(12.))
+                    .text_color(t.dim)
                     .cursor_pointer()
                     .hover({
-                        let a = t.accent;
+                        let a = t.text;
                         move |s| s.text_color(a)
                     })
                     .tooltip(tooltip("Akulav Launcher on GitHub"))
                     .on_click(|_, _, _| {
                         let _ = open::that_detached(update::REPO_URL);
                     })
-                    .child(format!("v{}  ·  made by {}", update::CURRENT_VERSION, update::AUTHOR))
-                    .child(icon(ph::HEART, 11., t.bad)),
+                    .child(format!("Made by {}", update::AUTHOR))
+                    .child(div().text_color(t.heart).child("♥"))
+                    .child(div().flex_1())
+                    .child(update::CURRENT_VERSION),
             )
     }
 
     fn toasts_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
-        div().absolute().top(px(16.)).right(px(16.)).w(px(360.)).flex().flex_col().gap(px(10.)).children(self.toasts.iter().rev().map(|toast| {
+        div().absolute().top(px(GAP + 8.)).right(px(GAP * 2. + 8.)).w(px(360.)).flex().flex_col().gap(px(10.)).children(self.toasts.iter().rev().map(|toast| {
             let (color, glyph) = match toast.kind {
-                ToastKind::Info => (t.accent, ph::INFO),
+                ToastKind::Info => (t.blue, ph::INFO),
                 ToastKind::Success => (t.good, ph::CHECK_CIRCLE),
                 ToastKind::Warning => (t.warn, ph::WARNING),
                 ToastKind::Error => (t.bad, ph::WARNING_CIRCLE),
@@ -1037,13 +1102,12 @@ impl Launcher {
             let id = toast.id;
             div()
                 .id(("toast", id as usize))
+                .occlude()
                 .flex()
                 .gap(px(12.))
                 .p(px(14.))
-                .rounded(px(R_LG - 4.))
-                .bg(t.surface)
-                .border_1()
-                .border_color(t.border_strong)
+                .rounded(px(R_LG))
+                .bg(t.raised)
                 .shadow_lg()
                 .child(icon(glyph, 20., color))
                 .child(
@@ -1054,7 +1118,7 @@ impl Launcher {
                         .min_w(px(0.))
                         .gap(px(3.))
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(toast.title.clone()))
-                        .when(!toast.body.is_empty(), |d| d.child(div().text_size(px(12.5)).text_color(t.text_2).child(toast.body.clone())))
+                        .when(!toast.body.is_empty(), |d| d.child(div().text_size(px(13.)).text_color(t.dim).child(toast.body.clone())))
                         .children(toast.action.clone().map(|(label, action)| {
                             div()
                                 .id(("toast-action", id as usize))
@@ -1071,7 +1135,7 @@ impl Launcher {
                                 }))
                         })),
                 )
-                .child(icon_button(("toast-x", id as usize), &t, ph::X, 24., "").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .child(icon_button(("toast-x", id as usize), &Theme { raised: t.raised_hover, ..t }, ph::X, 24., "").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.toasts.retain(|t| t.id != id);
                     cx.notify();
                 })))
@@ -1083,6 +1147,8 @@ impl Launcher {
         let t = self.theme;
         div()
             .id(id)
+            // the page below gets no clicks, scrolling or hovering
+            .occlude()
             .absolute()
             .inset_0()
             .flex()
@@ -1097,11 +1163,9 @@ impl Launcher {
                 div()
                     .id((id, 1usize))
                     .w(px(440.))
-                    .p(px(26.))
-                    .rounded(px(R_LG))
+                    .p(px(24.))
+                    .rounded(px(R_XL))
                     .bg(t.surface)
-                    .border_1()
-                    .border_color(t.border_strong)
                     .shadow_lg()
                     // clicks inside the dialog don't reach the backdrop
                     .on_click(|_, _, cx| cx.stop_propagation())
@@ -1119,7 +1183,7 @@ impl Launcher {
                 "Uninstall",
             ),
             Confirm::ResetSettings => {
-                ("Reset all settings?".into(), "Nickname, modpack source and every pack's settings go back to defaults. Installed packs are kept.".into(), "Reset")
+                ("Reset all settings?".into(), "Nickname, modpack source and every pack's settings go back to defaults. Installed packs and your play time are kept.".into(), "Reset")
             }
             Confirm::UninstallLauncher => (
                 "Uninstall Akulav Launcher?".into(),
@@ -1131,8 +1195,8 @@ impl Launcher {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(title_text(&t, title, 19.))
-            .child(div().text_size(px(13.5)).text_color(t.text_2).child(body))
+            .child(title_text(&t, title, 18.))
+            .child(div().text_size(px(14.)).text_color(t.dim).child(body))
             .child(
                 div()
                     .mt(px(14.))
@@ -1256,10 +1320,10 @@ impl Launcher {
                     .flex()
                     .items_center()
                     .gap(px(14.))
-                    .child(div().size(px(46.)).flex().items_center().justify_center().rounded(px(R_SM + 2.)).bg(t.accent_soft).child(icon(ph::ROCKET_LAUNCH, 24., t.accent)))
-                    .child(div().flex().flex_col().child(kicker(&t, "Launcher update")).child(title_text(&t, format!("Version {}", info.version), 20.))),
+                    .child(div().size(px(46.)).flex().items_center().justify_center().rounded(px(R_SM)).bg(t.selected).child(icon(ph::ROCKET_LAUNCH, 24., t.blue)))
+                    .child(div().flex().flex_col().child(title_text(&t, format!("Version {}", info.version), 18.)).child(caption(&t, "Launcher update"))),
             )
-            .child(div().text_size(px(13.5)).text_color(t.text_2).child(format!(
+            .child(div().text_size(px(14.)).text_color(t.dim).child(format!(
                 "You have {}. The update downloads in the background, then installs into the same folder and restarts the launcher. Nothing to click through.",
                 update::CURRENT_VERSION
             )))
@@ -1285,16 +1349,6 @@ impl Render for Launcher {
         if std::env::var_os("AKULAV_TRACE_RENDER").is_some() {
             eprintln!("render {:?}", Instant::now());
         }
-        for cmd in self.window_cmds.drain(..) {
-            match cmd {
-                WindowCmd::Minimize => window.minimize_window(),
-                WindowCmd::Restore => window.activate_window(),
-                WindowCmd::Close => {
-                    self.skip_save = true;
-                    window.remove_window();
-                }
-            }
-        }
         let t = self.theme;
         let page: gpui::AnyElement = match self.page {
             Page::Home => self.home_page(window, cx).into_any_element(),
@@ -1313,7 +1367,7 @@ impl Render for Launcher {
             .on_action(cx.listener(|this, _: &GoConsole, _, cx| this.go(Page::Console, cx)))
             .on_action(cx.listener(|this, _: &GoSettings, _, cx| this.go(Page::Settings, cx)))
             .on_action(cx.listener(|this, _: &PlaySelected, _, cx| {
-                if this.page == Page::Home && this.confirm.is_none() {
+                if this.page == Page::Home && this.confirm.is_none() && !this.show_update_dialog {
                     this.click();
                     this.start_job(JobKind::Launch, cx);
                 }
@@ -1341,7 +1395,7 @@ impl Render for Launcher {
             .font_family(super::fonts().ui)
             .text_size(px(14.))
             .child(sidebar)
-            .child(div().flex_1().h_full().min_w(px(0.)).relative().child(page))
+            .child(div().flex_1().h_full().min_w(px(0.)).pr(px(GAP)).pb(px(GAP)).child(page))
             .child(toasts)
             .children(update)
             .children(confirm)

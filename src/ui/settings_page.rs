@@ -8,7 +8,7 @@ use super::theme::*;
 use super::widgets::*;
 use crate::launcher::modpacks::DEFAULT_MODPACK_LIST_URL;
 use crate::launcher::settings::validate_username;
-use crate::launcher::system::{self, format_bytes};
+use crate::launcher::system;
 use crate::launcher::update;
 
 impl LauncherApp {
@@ -207,17 +207,13 @@ impl LauncherApp {
                     }
                 });
                 separator(ui);
-                let cache = self.paths.cache.clone();
                 setting_row(ui, "Download cache", "Leftover archives and installers from interrupted downloads.", |ui| {
-                    if ui.add_enabled(!self.busy(), egui::Button::new(format!("{}  Clear", ph::BROOM))).clicked() {
-                        let size = system::folder_size(&cache);
-                        let _ = std::fs::remove_dir_all(&cache);
-                        let _ = std::fs::create_dir_all(&cache);
-                        self.toast(ToastKind::Success, "Cache cleared", format!("Freed {}", format_bytes(size)));
+                    if ui.add_enabled(self.can_clear_cache(), egui::Button::new(format!("{}  Clear", ph::BROOM))).clicked() {
+                        self.clear_cache();
                     }
                 });
                 separator(ui);
-                setting_row(ui, "Reset settings", "Restore defaults for the launcher and every pack. Installed packs and worlds are kept.", |ui| {
+                setting_row(ui, "Reset settings", "Restore defaults for the launcher and every pack. Installed packs, worlds and your play time are kept.", |ui| {
                     if danger_button(ui, ph::ARROW_COUNTER_CLOCKWISE, "Reset").clicked() {
                         self.confirm = Some(Confirm::ResetSettings);
                     }
@@ -247,7 +243,7 @@ impl LauncherApp {
                         None => {
                             if ghost_button(ui, ph::ARROW_CLOCKWISE, "Check for updates").clicked() {
                                 self.last_update_check = std::time::Instant::now();
-                                crate::launcher::jobs::spawn_update_check(self.rt.handle(), self.reporter.clone());
+                                crate::launcher::jobs::spawn_update_check(self.rt.handle(), self.reporter.clone(), true);
                                 self.toast(ToastKind::Info, "Checking for updates…", "");
                             }
                         }

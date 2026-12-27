@@ -1,5 +1,5 @@
 //! Small building blocks shared by the pages: buttons, switches, chips, cards, progress bars and
-//! tooltips, in the shared design language (16 px cards, 10 px controls, a visible focus ring).
+//! tooltips, in the look of Fast Apps (12 px cards, 10 px controls, shades instead of outlines).
 
 use gpui::{
     div, point, prelude::*, px, AnyElement, AnyView, App, BoxShadow, Context, Div, ElementId, FontWeight, Hsla, IntoElement, SharedString, Stateful,
@@ -29,11 +29,11 @@ pub enum Kind {
 /// A button. `glyph` may be empty. Disabled buttons don't react.
 pub fn button(id: impl Into<ElementId>, t: &Theme, kind: Kind, glyph: &'static str, label: impl Into<SharedString>, enabled: bool) -> Stateful<Div> {
     let label: SharedString = label.into();
-    let (bg, hover, fg, border) = match kind {
-        Kind::Primary => (t.accent, t.accent_hover, t.on_accent, t.accent),
-        Kind::Ghost => (t.surface_2, t.surface_3, t.text, t.border_strong),
-        Kind::Danger => (t.bad_soft, alpha(t.bad, 0.25), t.bad, alpha(t.bad, 0.4)),
-        Kind::Subtle => (alpha(t.surface_2, 0.0), t.surface_2, t.text_2, alpha(t.border, 0.0)),
+    let (bg, hover, fg) = match kind {
+        Kind::Primary => (t.accent, t.accent_hover, t.on_accent),
+        Kind::Ghost => (t.raised, t.raised_hover, t.text),
+        Kind::Danger => (alpha(t.bad, 0.14), alpha(t.bad, 0.24), t.bad),
+        Kind::Subtle => (gpui::transparent_black(), t.hover, t.dim),
     };
     let t2 = *t;
     div()
@@ -44,13 +44,11 @@ pub fn button(id: impl Into<ElementId>, t: &Theme, kind: Kind, glyph: &'static s
         .justify_center()
         .gap(px(8.))
         .h(px(34.))
-        .px(px(14.))
+        .px(px(16.))
         .rounded(px(R_SM))
         .bg(bg)
-        .border_1()
-        .border_color(border)
         .text_color(fg)
-        .text_size(px(13.5))
+        .text_size(px(13.))
         .font_weight(FontWeight::SEMIBOLD)
         .when(!glyph.is_empty(), |d| d.child(icon(glyph, 16., fg)))
         .when(!label.is_empty(), |d| d.child(label))
@@ -60,7 +58,7 @@ pub fn button(id: impl Into<ElementId>, t: &Theme, kind: Kind, glyph: &'static s
 
 /// A square button with only an icon, and a tooltip.
 pub fn icon_button(id: impl Into<ElementId>, t: &Theme, glyph: &'static str, size: f32, tip: &'static str) -> Stateful<Div> {
-    let hover = t.surface_3;
+    let hover = t.raised;
     let d = div()
         .id(id)
         .flex()
@@ -71,7 +69,7 @@ pub fn icon_button(id: impl Into<ElementId>, t: &Theme, glyph: &'static str, siz
         .rounded(px(R_SM))
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .child(icon(glyph, (size * 0.5).max(14.), t.text_2));
+        .child(icon(glyph, (size * 0.5).clamp(14., 18.), t.dim));
     if tip.is_empty() {
         d
     } else {
@@ -85,16 +83,14 @@ pub fn switch(id: impl Into<ElementId>, t: &Theme, on: bool, enabled: bool, on_t
     div()
         .id(id)
         .flex_none()
-        .w(px(40.))
-        .h(px(22.))
+        .w(px(44.))
+        .h(px(24.))
         .rounded_full()
-        .border_1()
-        .border_color(if on { t.accent } else { t.border_strong })
-        .bg(if on { t.accent } else { t.surface_3 })
-        .p(px(2.))
+        .bg(if on { t.accent } else { t.raised })
+        .p(px(4.))
         .flex()
         .when(on, |d| d.justify_end())
-        .child(div().size(px(16.)).rounded_full().bg(if on { t.on_accent } else { t.text_2 }))
+        .child(div().size(px(16.)).rounded_full().bg(if on { t.on_accent } else { t.dim }))
         .when(enabled, |d| d.cursor_pointer().focus(move |s| s.shadow(ring(&t2))).on_click(move |_, w, cx| on_toggle(!on, w, cx)))
         .when(!enabled, |d| d.opacity(0.45))
 }
@@ -107,11 +103,9 @@ pub fn chip(t: &Theme, glyph: &'static str, text: impl Into<SharedString>, color
         .items_center()
         .gap(px(6.))
         .h(px(26.))
-        .px(px(10.))
+        .px(px(11.))
         .rounded_full()
         .bg(t.glass)
-        .border_1()
-        .border_color(t.border)
         .text_size(px(12.5))
         .text_color(color)
         .child(icon(glyph, 14., color))
@@ -128,21 +122,22 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     on_pick: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Div {
     let on_pick = std::rc::Rc::new(on_pick);
-    div().flex().flex_wrap().gap(px(4.)).p(px(3.)).rounded(px(R_SM)).bg(t.surface_2).border_1().border_color(t.border).children(options.iter().enumerate().map(
+    div().flex().flex_wrap().rounded(px(R_SM)).bg(t.raised).children(options.iter().enumerate().map(
         |(i, &(value, label))| {
             let selected = value == current;
             let on_pick = on_pick.clone();
-            let hover = t.surface_3;
+            let hover = t.raised_hover;
             div()
                 .id((id, i))
-                .px(px(12.))
-                .h(px(28.))
+                .px(px(14.))
+                .h(px(34.))
                 .flex()
                 .items_center()
-                .rounded(px(7.))
+                .rounded(px(R_SM))
                 .text_size(px(13.))
-                .text_color(if selected { t.text } else { t.text_2 })
-                .when(selected, |d| d.bg(t.surface).shadow_sm().font_weight(FontWeight::SEMIBOLD))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if selected { t.on_accent } else { t.text })
+                .when(selected, |d| d.bg(t.accent))
                 .when(!selected && enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                 .when(enabled, |d| d.on_click(move |_, w, cx| on_pick(value, w, cx)))
                 .child(label)
@@ -163,29 +158,25 @@ pub fn stepper(
     on_up: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Div {
     let b = |n: usize, glyph: &'static str, ok: bool| {
-        let hover = t.surface_3;
+        let hover = t.raised_hover;
         div()
             .id((id, n))
-            .size(px(32.))
+            .size(px(34.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
-            .child(icon(glyph, 15., if ok && enabled { t.text } else { t.text_3 }))
+            .rounded(px(R_SM))
+            .child(icon(glyph, 15., if ok && enabled { t.text } else { alpha(t.dim, 0.5) }))
             .when(ok && enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
     };
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(2.))
-        .p(px(2.))
         .rounded(px(R_SM))
-        .bg(t.surface_2)
-        .border_1()
-        .border_color(t.border_strong)
+        .bg(t.raised)
         .child(b(0, egui_phosphor::regular::MINUS, can_down).when(can_down && enabled, |d| d.on_click(move |_, w, cx| on_down(w, cx))))
-        .when(!value.is_empty(), |d| d.child(div().min_w(px(60.)).flex().justify_center().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(value)))
+        .when(!value.is_empty(), |d| d.child(div().min_w(px(44.)).flex().justify_center().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(value)))
         .child(b(1, egui_phosphor::regular::PLUS, can_up).when(can_up && enabled, |d| d.on_click(move |_, w, cx| on_up(w, cx))))
 }
 
@@ -193,24 +184,24 @@ pub fn stepper(
 /// frame every 16 ms, and the stage text already says something is happening.
 pub fn progress_bar(t: &Theme, fraction: Option<f32>, height: f32) -> Div {
     let f = fraction.unwrap_or(0.0).clamp(0.0, 1.0);
-    div().w_full().h(px(height)).rounded_full().bg(t.track).overflow_hidden().child(
+    div().w_full().h(px(height)).rounded_full().bg(t.raised).overflow_hidden().child(
         div()
             .h_full()
             .rounded_full()
-            .when(fraction.is_some(), |d| d.w(gpui::relative(f)).bg(gpui::linear_gradient(90., gpui::linear_color_stop(t.brand_a, 0.), gpui::linear_color_stop(t.brand_b, 1.))))
+            .when(fraction.is_some(), |d| d.w(gpui::relative(f)).bg(t.accent))
             .when(fraction.is_none(), |d| d.w(gpui::relative(0.35)).bg(alpha(t.accent, 0.5))),
     )
 }
 
-/// A card: surface, hairline border, 16 px corners, a titled header.
+/// A card on a page's panel: a flat box with 12 px corners and a titled header.
 pub fn card(t: &Theme, glyph: &'static str, title: &'static str) -> Div {
-    div().flex().flex_col().gap(px(12.)).p(px(20.)).rounded(px(R_LG)).bg(t.surface).border_1().border_color(t.border).shadow_sm().child(
+    div().flex().flex_col().gap(px(14.)).p(px(18.)).rounded(px(R_LG)).bg(t.bg).child(
         div()
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(icon(glyph, 18., t.accent))
-            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(title)),
+            .child(icon(glyph, 17., t.blue))
+            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(title)),
     )
 }
 
@@ -228,19 +219,18 @@ pub fn setting_row(t: &Theme, title: impl Into<SharedString>, desc: impl Into<Sh
                 .min_w(px(0.))
                 .gap(px(2.))
                 .child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(t.text).child(title.into()))
-                .child(div().text_size(px(12.5)).text_color(t.text_3).child(desc.into())),
+                .child(div().text_size(px(13.)).text_color(t.dim).child(desc.into())),
         )
         .child(control)
 }
 
 pub fn separator(t: &Theme) -> Div {
-    div().w_full().h(px(1.)).bg(t.border)
+    div().w_full().h(px(1.)).bg(t.line)
 }
 
-/// Small capitals above a title ("PREFERENCES").
-pub fn kicker(t: &Theme, text: impl Into<SharedString>) -> Div {
-    let text: SharedString = text.into();
-    div().text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).text_color(t.accent).child(SharedString::from(text.to_uppercase()))
+/// The small line above a title or a list.
+pub fn caption(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div().text_size(px(13.)).text_color(t.dim).child(text.into())
 }
 
 /// A page title.
@@ -257,9 +247,7 @@ impl Render for Tip {
             .px(px(10.))
             .py(px(6.))
             .rounded(px(8.))
-            .bg(t.surface_3)
-            .border_1()
-            .border_color(t.border_strong)
+            .bg(t.raised)
             .shadow_md()
             .text_size(px(12.5))
             .text_color(t.text)
@@ -274,24 +262,21 @@ pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) 
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }
 
-/// A pack's tile: its initials on a colour from its name (packs have no artwork).
+/// A pack's tile: its initials on a flat colour from its name (packs have no artwork).
 pub fn pack_tile(name: &str, size: f32) -> AnyElement {
     let h = crate::ui::widgets::hash32(name);
     let hue = (h % 360) as f32 / 360.0;
-    let bg = gpui::hsla(hue, 0.55, 0.42, 1.0);
-    let bg2 = gpui::hsla((hue + 0.08) % 1.0, 0.6, 0.32, 1.0);
-    let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
     div()
         .size(px(size))
         .flex_none()
-        .rounded(px(R_SM + 2.))
-        .bg(gpui::linear_gradient(135., gpui::linear_color_stop(bg, 0.), gpui::linear_color_stop(bg2, 1.)))
+        .rounded(px(R_SM))
+        .bg(gpui::hsla(hue, 0.5, 0.4, 1.0))
         .flex()
         .items_center()
         .justify_center()
         .text_size(px(size * 0.36))
         .font_weight(FontWeight::BOLD)
         .text_color(gpui::white())
-        .child(if initials.is_empty() { "?".to_string() } else { initials })
+        .child(crate::ui::widgets::initials(name))
         .into_any_element()
 }

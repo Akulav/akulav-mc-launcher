@@ -140,7 +140,7 @@ impl LauncherApp {
                                 self.last_crash = None;
                             }
                             if ghost_button(ui, ph::FILE_TEXT, "Open crash report").clicked() {
-                                system::open_path(&crash);
+                                system::open_file(&crash);
                             }
                         });
                     });
@@ -150,7 +150,7 @@ impl LauncherApp {
 
         let idx = self.filtered_indices();
         Frame::new()
-            .fill(Color32::from_rgb(9, 10, 13))
+            .fill(BG)
             .stroke(Stroke::new(1.0_f32, BORDER))
             .corner_radius(CornerRadius::same(R_MD))
             .inner_margin(Margin::same(12))

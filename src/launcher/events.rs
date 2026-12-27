@@ -125,8 +125,11 @@ pub enum Event {
     Stage(String),
     Progress(Option<Progress>),
     Log(LogLine),
-    ModpacksLoaded { result: Result<Vec<Modpack>, String>, from_cache: bool },
+    /// The list from `url` (which may not be the wanted one any more).
+    ModpacksLoaded { url: String, result: Result<Vec<Modpack>, String>, from_cache: bool },
     UpdateAvailable(super::update::UpdateInfo),
+    /// The user asked for an update check, and there is none (or the check failed).
+    UpdateChecked { error: Option<String> },
     UpdateProgress { done: u64, total: u64 },
     UpdateDownloaded(PathBuf),
     UpdateFailed(String),
@@ -212,6 +215,17 @@ impl Cancel {
     }
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
+    }
+    /// Wait for `work`, but give up within a moment of being cancelled: a server that stopped
+    /// answering must not keep the user waiting for its time-out.
+    pub async fn race<T>(&self, work: impl std::future::Future<Output = T>) -> anyhow::Result<T> {
+        tokio::pin!(work);
+        loop {
+            self.check()?;
+            if let Ok(done) = tokio::time::timeout(std::time::Duration::from_millis(100), &mut work).await {
+                return Ok(done);
+            }
+        }
     }
     pub fn check(&self) -> anyhow::Result<()> {
         if self.is_cancelled() {

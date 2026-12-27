@@ -133,6 +133,17 @@ impl Settings {
         Ok(())
     }
 
+    /// The defaults again. What isn't a setting stays: the selected pack, and how long and when
+    /// each pack was played.
+    pub fn reset(&self, total_ram_mb: u64) -> Self {
+        let played = |p: &PackSettings| PackSettings { play_seconds: p.play_seconds, last_played: p.last_played, ..PackSettings::with_recommended_ram(total_ram_mb) };
+        Self {
+            selected_pack: self.selected_pack.clone(),
+            packs: self.packs.iter().map(|(name, p)| (name.clone(), played(p))).collect(),
+            ..Default::default()
+        }
+    }
+
     pub fn pack(&mut self, name: &str, total_ram_mb: u64) -> &mut PackSettings {
         self.packs
             .entry(name.to_string())
@@ -171,6 +182,16 @@ mod tests {
         assert_eq!(ps.launch_resolution(), Some((1280, 720)));
         ps.width = 0;
         assert_eq!(ps.launch_resolution(), None);
+    }
+
+    #[test]
+    fn a_reset_keeps_the_play_time() {
+        let mut s = Settings { username: "Alex".into(), selected_pack: Some("P".into()), ..Default::default() };
+        *s.pack("P", 16384) = PackSettings { ram_mb: 2048, play_seconds: 3600, custom_resolution: true, ..Default::default() };
+        let mut r = s.reset(16384);
+        assert_eq!((r.username.as_str(), r.selected_pack.as_deref()), ("Steve", Some("P")));
+        let p = r.pack("P", 16384);
+        assert_eq!((p.play_seconds, p.ram_mb, p.custom_resolution), (3600, 8192, false));
     }
 
     #[test]

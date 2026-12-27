@@ -6,6 +6,32 @@ All notable changes to Akulav Launcher are documented here. The format follows
 
 ## [Unreleased]
 
+## [12.2.0] - 2026-12-27
+
+### Changed
+
+- **A flatter, calmer look, matching Fast Apps**: one near-black (or light) background with the title bar in the same colour, the page in a rounded panel, one solid blue for what matters, and no outlines or gradients on the controls. Pack settings are a panel of their own beside the Play page. The Linux window has the same colours and corners.
+- "Check for updates" says so when there is nothing new or the check failed.
+- The console stops following new lines when you scroll up.
+- Reset settings keeps your play time.
+
+### Fixed
+
+- The launcher didn't come back after the game closed when it was set to minimise.
+- With "Close launcher", or when closing the window during a game, the launcher hung until the game ended. It closes at once now.
+- Clicks went through dialogs and notifications to what was behind them.
+- An install or repair that was interrupted left a half-replaced pack that was then started. It is installed again now.
+- When a pack update couldn't be downloaded, the old files were started with the new version's mod loader.
+- Pack downloads showed no percentage or time left.
+- Cancel could take up to a minute when a server had stopped answering.
+- Clearing the cache during a game deleted files the game was using, and an already downloaded launcher update.
+- Clearing the cache and uninstalling a pack froze the window while they ran.
+- The nickname could be missing from its box in Settings.
+- After a reset, the skin stayed on "Looking up skin…".
+- A slow answer from an earlier modpack source could replace the list of the current one.
+- The window's place wasn't remembered with "Close launcher".
+- Text typed with an input method (Japanese, Chinese and others) could crash a text box.
+
 ## [12.1.1] - 2026-12-27
 
 ### Changed

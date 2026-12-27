@@ -52,6 +52,13 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()), l(a.a(), b.a()))
 }
 
+/// The first letters of a pack's first two words ("GoldenEra - Ultimate" → "GU").
+pub fn initials(name: &str) -> String {
+    let words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    let letters: String = words.take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
+    if letters.is_empty() { "?".into() } else { letters }
+}
+
 /// Square tile with the pack's initials over a gradient seeded by its name.
 pub fn paint_pack_icon(painter: &egui::Painter, rect: Rect, name: &str) {
     let a = hash_color(name, 0.65, 0.55);
@@ -60,9 +67,7 @@ pub fn paint_pack_icon(painter: &egui::Painter, rect: Rect, name: &str) {
     painter.rect_filled(rect, r, b);
     // diagonal-ish gradient: vertical gradient inset
     vgradient(painter, rect.shrink(1.0), with_alpha(a, 220), with_alpha(b, 0));
-    let initials: String =
-        name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
-    painter.text(rect.center(), Align2::CENTER_CENTER, initials, black(rect.height() * 0.36), TEXT);
+    painter.text(rect.center(), Align2::CENTER_CENTER, initials(name), black(rect.height() * 0.36), TEXT);
     painter.rect_stroke(rect, r, Stroke::new(1.0_f32, Color32::from_white_alpha(18)), StrokeKind::Inside);
 }
 
@@ -79,14 +84,14 @@ pub fn chip(ui: &mut Ui, icon: &str, text: &str, color: Color32) -> Response {
     resp
 }
 
-/// Filled accent button (Windows 11's accent button: flat, black text).
+/// Filled accent button: flat, white text.
 pub fn primary_button(ui: &mut Ui, text: &str, size: egui::Vec2, enabled: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let hover = ui.ctx().animate_bool_with_time(resp.id, enabled && resp.hovered(), 0.12);
     let p = ui.painter();
     let r = CornerRadius::same(R_MD);
     if enabled {
-        p.rect_filled(rect, r, lerp_color(ACCENT, Color32::from_rgb(90, 188, 233), hover));
+        p.rect_filled(rect, r, lerp_color(ACCENT, Color32::from_rgb(0x40, 0x7c, 0xea), hover));
     } else {
         p.rect_filled(rect, r, SURFACE_3);
     }
@@ -149,7 +154,7 @@ pub fn icon_button(ui: &mut Ui, icon: &str, size: f32, tooltip: &str) -> Respons
     }
 }
 
-/// Windows 11 toggle switch: an outlined track when off, the accent with a black knob when on.
+/// A switch: a flat track, the accent when on.
 pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     let size = vec2(38.0, 22.0);
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
@@ -161,8 +166,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     let p = ui.painter();
     let size = vec2(40.0, 20.0);
     let rect = Rect::from_center_size(rect.center(), size);
-    p.rect_filled(rect, CornerRadius::same(255), lerp_color(with_alpha(Color32::BLACK, 40), ACCENT, t));
-    p.rect_stroke(rect, CornerRadius::same(255), Stroke::new(1.0_f32, with_alpha(Color32::WHITE, (160.0 * (1.0 - t)) as u8)), StrokeKind::Inside);
+    p.rect_filled(rect, CornerRadius::same(255), lerp_color(SURFACE_2, ACCENT, t));
     let x = egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, t);
     p.circle_filled(pos2(x, rect.center().y), 6.0, lerp_color(MUTED, ON_ACCENT, t));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -189,7 +193,7 @@ pub fn card<R>(ui: &mut Ui, title: &str, icon: &str, add: impl FnOnce(&mut Ui) -
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(icon).font(regular(18.0)).color(ACCENT));
+                ui.label(egui::RichText::new(icon).font(regular(18.0)).color(ACCENT_HI));
                 ui.label(egui::RichText::new(title).font(semibold(16.0)).color(TEXT));
             });
             ui.add_space(6.0);
@@ -270,4 +274,16 @@ pub fn tab_strip(ui: &mut Ui, tabs: &[(&str, &str)], current: &mut usize) -> boo
         }
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::initials;
+
+    #[test]
+    fn initials_skip_punctuation() {
+        assert_eq!(initials("GoldenEra - Ultimate"), "GU");
+        assert_eq!(initials("skyblock"), "S");
+        assert_eq!(initials(" - "), "?");
+    }
 }

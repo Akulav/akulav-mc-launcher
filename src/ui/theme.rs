@@ -1,50 +1,50 @@
-//! Colors, fonts and the global egui style: Windows 11's dark theme, like Akulav's other apps (Hyve): a flat #202020
-//! base, #2b2b2b cards with hairline borders, the Windows accent blue, Segoe UI on Windows.
+//! Colors, fonts and the global egui style: the dark look of Fast Apps, the same as the GPUI window's
+//! (`gui/theme.rs`): a near-black base, flat panels one shade up, one blue, Segoe UI on Windows.
 
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Rect, Shadow, Stroke, Visuals};
 
-pub const BG: Color32 = Color32::from_rgb(32, 32, 32);
-pub const SURFACE: Color32 = Color32::from_rgb(43, 43, 43);
-pub const SURFACE_2: Color32 = Color32::from_rgb(45, 45, 45);
-pub const SURFACE_3: Color32 = Color32::from_rgb(56, 56, 56);
-pub const BORDER: Color32 = Color32::from_rgb(58, 58, 58);
-pub const BORDER_HI: Color32 = Color32::from_rgb(76, 76, 76);
-/// Cards and panels: a flat layer one step above the window (Windows 11's card fill, no blur).
+pub const BG: Color32 = Color32::from_rgb(0x0a, 0x0c, 0x11);
+pub const SURFACE: Color32 = Color32::from_rgb(0x13, 0x16, 0x1d);
+pub const SURFACE_2: Color32 = Color32::from_rgb(0x26, 0x2b, 0x36);
+pub const SURFACE_3: Color32 = Color32::from_rgb(0x38, 0x3d, 0x47);
+pub const BORDER: Color32 = Color32::from_rgb(0x1f, 0x24, 0x2e);
+pub const BORDER_HI: Color32 = Color32::from_rgb(0x26, 0x2b, 0x36);
+/// Cards and panels: a flat layer one step above the window.
 pub const GLASS: Color32 = SURFACE;
 pub const GLASS_BORDER: Color32 = BORDER;
-pub const TEXT: Color32 = Color32::from_rgb(255, 255, 255);
-pub const MUTED: Color32 = Color32::from_rgb(207, 207, 207);
-pub const FAINT: Color32 = Color32::from_rgb(157, 157, 157);
-/// Windows 11's default accent on dark: light blue, with black text on it.
-pub const ACCENT: Color32 = Color32::from_rgb(96, 205, 255);
-pub const ACCENT_HI: Color32 = Color32::from_rgb(153, 235, 255);
-pub const ACCENT_LO: Color32 = Color32::from_rgb(0, 120, 212);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(0, 0, 0);
-pub const GOLD: Color32 = Color32::from_rgb(252, 225, 0);
-pub const GREEN: Color32 = Color32::from_rgb(108, 203, 95);
-pub const BLUE: Color32 = Color32::from_rgb(96, 205, 255);
-pub const RED: Color32 = Color32::from_rgb(255, 153, 164);
+pub const TEXT: Color32 = Color32::from_rgb(0xf2, 0xf4, 0xf8);
+pub const MUTED: Color32 = Color32::from_rgb(0xb4, 0xba, 0xc7);
+pub const FAINT: Color32 = Color32::from_rgb(0x95, 0x9c, 0xab);
+/// The one blue: `ACCENT` to fill with (white text on it), `ACCENT_HI` for symbols and text.
+pub const ACCENT: Color32 = Color32::from_rgb(0x2d, 0x6f, 0xe8);
+pub const ACCENT_HI: Color32 = Color32::from_rgb(0x6a, 0xa5, 0xff);
+pub const ACCENT_LO: Color32 = Color32::from_rgb(0x2d, 0x6f, 0xe8);
+pub const ON_ACCENT: Color32 = Color32::from_rgb(255, 255, 255);
+pub const GOLD: Color32 = Color32::from_rgb(0xf4, 0xcc, 0x52);
+pub const GREEN: Color32 = Color32::from_rgb(0x3e, 0xcf, 0x8e);
+pub const BLUE: Color32 = ACCENT_HI;
+pub const RED: Color32 = Color32::from_rgb(0xff, 0x6b, 0x6b);
 
 /// Panel color drawn over the Play page's wallpaper.
 pub fn glass() -> Color32 {
-    Color32::from_rgba_unmultiplied(32, 32, 32, 232)
+    Color32::from_rgba_unmultiplied(0x13, 0x16, 0x1d, 240)
 }
 
-/// Windows 11: 4 px controls, 8 px cards and dialogs.
-pub const R_SM: u8 = 4;
-pub const R_MD: u8 = 4;
-pub const R_LG: u8 = 8;
+/// 10 px controls, 12 px cards and dialogs.
+pub const R_SM: u8 = 8;
+pub const R_MD: u8 = 10;
+pub const R_LG: u8 = 12;
 /// Gap between the window edge, the sidebar and the content.
 pub const GAP: f32 = 12.0;
 
-/// A card: the layer fill, a hairline border, 8 px corners.
+/// A card: the layer fill, a hairline border, 12 px corners.
 pub fn glass_frame() -> Frame {
     Frame::new().fill(GLASS).stroke(Stroke::new(1.0_f32, GLASS_BORDER)).corner_radius(CornerRadius::same(R_LG))
 }
 
-/// The window background: Windows 11's flat dark base.
+/// The window background.
 pub fn paint_backdrop(ctx: &egui::Context) {
     let r: Rect = ctx.screen_rect();
     ctx.layer_painter(egui::LayerId::background()).rect_filled(r, CornerRadius::ZERO, BG);
@@ -121,7 +121,7 @@ pub fn apply_style(ctx: &egui::Context) {
         v.override_text_color = None;
         v.panel_fill = BG;
         v.window_fill = SURFACE;
-        v.extreme_bg_color = Color32::from_rgb(28, 28, 28); // text fields, like Windows 11's text boxes
+        v.extreme_bg_color = BG; // text fields
         v.faint_bg_color = SURFACE_2;
         v.code_bg_color = SURFACE_2;
         v.window_stroke = Stroke::new(1.0_f32, BORDER);

@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use egui_phosphor::regular as ph;
-use gpui::{div, prelude::*, px, uniform_list, ClickEvent, ClipboardItem, Context, FontWeight, Hsla, ScrollStrategy, Window};
+use gpui::{div, prelude::*, px, uniform_list, ClickEvent, ClipboardItem, Context, FontWeight, Hsla, ScrollStrategy, ScrollWheelEvent, Window};
 
 use super::app::{Launcher, ToastKind};
 use super::home::MapArg;
-use super::theme::{Theme, R_LG};
+use super::theme::{alpha, Theme, R_LG};
 use super::widgets::*;
 use crate::launcher::events::{LogLevel, LogLine, LogSource};
 use crate::launcher::system;
@@ -16,18 +16,18 @@ use crate::ui::console::format_line;
 
 fn level_color(t: &Theme, l: LogLevel) -> Hsla {
     match l {
-        LogLevel::Debug => t.text_3,
-        LogLevel::Info => t.code_text,
-        LogLevel::Warn => gpui::rgb(0xffb340).into(),
-        LogLevel::Error => gpui::rgb(0xff6961).into(),
+        LogLevel::Debug => t.dim,
+        LogLevel::Info => t.text,
+        LogLevel::Warn => t.warn,
+        LogLevel::Error => t.bad,
     }
 }
 
-fn source_tag(l: LogSource) -> (&'static str, Hsla) {
+fn source_tag(t: &Theme, l: LogSource) -> (&'static str, Hsla) {
     match l {
-        LogSource::Launcher => ("LAUNCHER", gpui::rgb(0x7cb1ff).into()),
-        LogSource::Game => ("GAME", gpui::rgb(0x868d9c).into()),
-        LogSource::Installer => ("INSTALL", gpui::rgb(0x5e5ce6).into()),
+        LogSource::Launcher => ("LAUNCHER", t.blue),
+        LogSource::Game => ("GAME", t.dim),
+        LogSource::Installer => ("INSTALL", t.violet),
     }
 }
 
@@ -67,15 +67,14 @@ impl Launcher {
 
         let header = div()
             .flex()
-            .items_end()
-            .gap(px(16.))
-            .child(div().flex().flex_col().gap(px(2.)).child(kicker(&t, "Logs")).child(title(&t, "Console", 30.)))
+            .items_center()
+            .gap(px(12.))
+            .child(title(&t, "Console", 20.))
             .child(
                 div()
                     .flex()
                     .gap(px(6.))
-                    .pb(px(4.))
-                    .child(chip(&t, ph::LIST, format!("{} {}", self.logs.len(), if self.logs.len() == 1 { "line" } else { "lines" }), t.text_2))
+                    .child(chip(&t, ph::LIST, format!("{} {}", self.logs.len(), if self.logs.len() == 1 { "line" } else { "lines" }), t.dim))
                     .when(warns > 0, |d| d.child(chip(&t, ph::WARNING, warns.to_string(), t.warn)))
                     .when(errors > 0, |d| d.child(chip(&t, ph::WARNING_CIRCLE, errors.to_string(), t.bad))),
             );
@@ -98,7 +97,7 @@ impl Launcher {
                 .map_arg(),
             ))
             .child(div().flex_1())
-            .child(div().text_size(px(13.)).text_color(t.text_2).child("Follow"))
+            .child(div().text_size(px(13.)).text_color(t.dim).child("Follow"))
             .child(switch("follow", &t, self.log_follow, true, cx.listener(|this: &mut Launcher, on: &bool, _, cx| {
                 this.log_follow = *on;
                 cx.notify();
@@ -128,16 +127,14 @@ impl Launcher {
                 .gap(px(10.))
                 .px(px(14.))
                 .py(px(10.))
-                .rounded(px(R_LG - 4.))
-                .bg(t.bad_soft)
-                .border_1()
-                .border_color(t.bad)
+                .rounded(px(R_LG))
+                .bg(alpha(t.bad, 0.14))
                 .child(icon(ph::BUG, 18., t.bad))
                 .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("The game crashed."))
-                .child(div().flex_1().text_size(px(12.5)).text_color(t.text_2).truncate().child(crash.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
+                .child(div().flex_1().text_size(px(12.5)).text_color(t.dim).truncate().child(crash.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
                 .child(button("open-crash", &t, Kind::Ghost, ph::FILE_TEXT, "Open crash report", true).on_click({
                     let crash = crash.clone();
-                    move |_, _, _| system::open_path(&crash)
+                    move |_, _, _| system::open_file(&crash)
                 }))
                 .child(icon_button("dismiss-crash", &t, ph::X, 28., "Dismiss").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.last_crash = None;
@@ -151,7 +148,8 @@ impl Launcher {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(t.text_3)
+                .text_color(t.dim)
+                .font_family(super::fonts().ui)
                 .child(if self.logs.is_empty() { "Nothing here yet. Launch a pack to see its output." } else { "No lines match the filter." })
                 .into_any_element()
         } else {
@@ -171,15 +169,20 @@ impl Launcher {
             .into_any_element()
         };
 
-        div().size_full().px(px(36.)).py(px(30.)).flex().flex_col().gap(px(12.)).child(header).child(toolbar).children(crash).child(
+        div().size_full().p(px(20.)).rounded(px(R_LG)).bg(t.surface).flex().flex_col().gap(px(14.)).child(header).child(toolbar).children(crash).child(
             div()
                 .flex_1()
                 .min_h(px(0.))
                 .p(px(12.))
-                .rounded(px(R_LG - 4.))
-                .bg(t.code_bg)
-                .border_1()
-                .border_color(t.border)
+                .rounded(px(R_LG))
+                .bg(t.bg)
+                // scrolling back is for reading: stop jumping to the newest line
+                .on_scroll_wheel(cx.listener(|this, e: &ScrollWheelEvent, _, cx| {
+                    if this.log_follow && e.delta.pixel_delta(px(19.)).y > px(0.) {
+                        this.log_follow = false;
+                        cx.notify();
+                    }
+                }))
                 .font_family(super::fonts().mono)
                 .text_size(px(12.5))
                 .child(lines),
@@ -188,14 +191,14 @@ impl Launcher {
 }
 
 fn log_row(t: &Theme, l: &LogLine) -> gpui::AnyElement {
-    let (tag, tag_color) = source_tag(l.source);
+    let (tag, tag_color) = source_tag(t, l.source);
     div()
         .flex()
         .gap(px(10.))
         .h(px(19.))
         .whitespace_nowrap()
         .overflow_hidden()
-        .child(div().flex_none().text_color(t.text_3).child(l.time.format("%H:%M:%S").to_string()))
+        .child(div().flex_none().text_color(t.dim).child(l.time.format("%H:%M:%S").to_string()))
         .child(div().flex_none().w(px(66.)).text_color(tag_color).child(tag))
         .child(div().flex_1().min_w(px(0.)).truncate().text_color(level_color(t, l.level)).child(l.text.clone()))
         .into_any_element()

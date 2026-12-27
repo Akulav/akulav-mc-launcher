@@ -96,6 +96,7 @@ impl LauncherApp {
                         self.reload_modpacks();
                     }
                     if ghost_button(ui, ph::GEAR_SIX, "Modpack source").clicked() {
+                        self.settings_tab = 1;
                         self.page = Page::Settings;
                     }
                 });
@@ -306,7 +307,12 @@ impl LauncherApp {
                 p.rect_filled(Rect::from_min_size(rect.min, vec2(w, rect.height())), r, ACCENT_LO);
             }
             p.rect_stroke(rect, r, Stroke::new(1.0_f32, with_alpha(ACCENT, 120)), StrokeKind::Inside);
-            let text = if resp.hovered() {
+            let fixed = job.kind == JobKind::Cleanup || job.cancel.is_cancelled();
+            let text = if job.cancel.is_cancelled() {
+                "CANCELLING…".to_string()
+            } else if fixed {
+                "ONE MOMENT…".to_string()
+            } else if resp.hovered() {
                 format!("{}  CANCEL", ph::X)
             } else if job.kind == JobKind::Repair {
                 "REPAIRING…".to_string()
@@ -317,7 +323,7 @@ impl LauncherApp {
                 }
             };
             p.text(rect.center(), Align2::CENTER_CENTER, text, bold(16.0), TEXT);
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if !fixed && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 job.cancel.cancel();
             }
             return;

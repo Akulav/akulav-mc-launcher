@@ -17,6 +17,14 @@ pub const DEFAULT_MODPACK_LIST_URL: &str = "https://akulav.com/shared/aa7e873115
 /// (same behaviour as the original launcher).
 pub const WIPE_ON_UPDATE: &[&str] = &["mods", "config"];
 
+/// In a pack's folder while its files are being replaced.
+const UNFINISHED: &str = ".akulav-unfinished";
+
+/// Whether installing this pack stopped half-way (cancelled, disk full, power cut).
+pub fn is_unfinished(paths: &Paths, pack: &str) -> bool {
+    paths.instance_dir(pack).join(UNFINISHED).exists()
+}
+
 /// Top-level folders in a pack archive that belong in the shared store rather than the instance.
 const SHARED_DIRS: &[&str] = &["versions", "libraries", "assets"];
 
@@ -113,13 +121,7 @@ pub async fn install_pack(
 
     // Unknown size up front: stream and show bytes as they arrive.
     let task = DownloadTask::new(pack.url.clone(), archive.clone());
-    let total = client
-        .head(&pack.url)
-        .send()
-        .await
-        .ok()
-        .and_then(|r| r.content_length())
-        .unwrap_or(0);
+    let total = cancel.race(net::remote_size(client, &pack.url)).await?.unwrap_or(0);
     let done = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
     let progress_reporter = reporter.clone();
     let last = std::sync::Arc::new(throttle::Throttle::default());
@@ -130,7 +132,8 @@ pub async fn install_pack(
             // a failed attempt rolls its bytes back (a negative delta): signed, so it can't wrap
             let now = (done.fetch_add(delta, Ordering::Relaxed) + delta).max(0) as u64;
             if last.ready() {
-                progress_reporter.progress(now, total.max(now), ProgressUnit::Bytes);
+                // without a (true) size: the bytes so far, and no percentage
+                progress_reporter.progress(now, if now <= total { total } else { 0 }, ProgressUnit::Bytes);
             }
         };
         net::download_file(client, &task, &on_bytes, cancel)
@@ -145,8 +148,10 @@ pub async fn install_pack(
     let reporter2 = reporter.clone();
     let cancel2 = cancel.clone();
     let archive2 = archive.clone();
-    let files = tokio::task::spawn_blocking(move || extract_pack(&archive2, &instance, &shared, &reporter2, &cancel2))
-        .await??;
+    let files = tokio::task::spawn_blocking(move || {
+        extract_pack(&archive2, &instance, &shared, &reporter2, &cancel2)
+    })
+    .await??;
     reporter.info(format!("Extracted {files} files"));
     let _ = std::fs::remove_file(&archive);
     Ok(())
@@ -226,13 +231,18 @@ pub fn extract_pack(archive: &Path, instance: &Path, shared: &Path, reporter: &R
         reporter.info(format!("Archive is wrapped in '{}', unwrapping", p.display()));
     }
 
+    // From here to the end the pack is neither the old version nor the new one. The note stays
+    // when this stops half-way, and the pack is installed again before it is started.
+    std::fs::create_dir_all(instance)?;
+    let note = instance.join(UNFINISHED);
+    std::fs::write(&note, b"")?;
+
     for dir in WIPE_ON_UPDATE {
         let d = instance.join(dir);
         if d.exists() {
             std::fs::remove_dir_all(&d).with_context(|| format!("could not clear {}", d.display()))?;
         }
     }
-    std::fs::create_dir_all(instance)?;
 
     let total = zip.len() as u64;
     let mut written = 0usize;
@@ -272,6 +282,7 @@ pub fn extract_pack(archive: &Path, instance: &Path, shared: &Path, reporter: &R
         }
         written += 1;
     }
+    std::fs::remove_file(&note)?;
     reporter.progress(total, total, ProgressUnit::Items);
     Ok(written)
 }
@@ -349,5 +360,19 @@ mod tests {
         assert!(inst.join("options.txt").exists());
         assert!(inst.join("saves/w").exists(), "saves must survive updates");
         assert!(shared.join("versions/neo/neo.json").exists());
+        assert!(!inst.join(UNFINISHED).exists());
+
+        // stopped half-way: the old mods are gone and the new ones aren't there, so it is noted
+        let stop = Cancel::default();
+        stop.cancel();
+        assert!(extract_pack(&zip_path, &inst, &shared, &rep, &stop).is_err());
+        assert!(inst.join(UNFINISHED).exists());
+        // and trying again clears the note
+        extract_pack(&zip_path, &inst, &shared, &rep, &Cancel::default()).unwrap();
+        assert!(!inst.join(UNFINISHED).exists());
+        // a file that isn't a zip changes nothing
+        std::fs::write(&zip_path, b"<html>not a zip</html>").unwrap();
+        assert!(extract_pack(&zip_path, &inst, &shared, &rep, &Cancel::default()).is_err());
+        assert!(!inst.join(UNFINISHED).exists() && inst.join("mods/new.jar").exists());
     }
 }

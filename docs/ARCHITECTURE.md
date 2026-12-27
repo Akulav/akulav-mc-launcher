@@ -51,7 +51,7 @@ flowchart LR
 
 | File | Role |
 |---|---|
-| `mod.rs` | Opens the window with the system's title bar (full-size caption buttons, snap layouts), picks fonts (Segoe UI Variable, Cascadia Mono), keeps the window's place in `window.json` |
+| `mod.rs` | Opens the window with the system's title bar in the window's colour (full-size caption buttons, snap layouts), picks fonts (Segoe UI Variable, Cascadia Mono), keeps the window's place in `window.json` |
 | `app.rs` | State, the event pump, the sidebar, toasts, dialogs and keyboard shortcuts |
 | `home.rs`, `settings.rs`, `console.rs` | The pages; the console is a virtualised list |
 | `input.rs` | The text field (GPUI has none; adapted from GPUI's example) |
@@ -61,7 +61,7 @@ flowchart LR
 Nothing in it runs a frame loop. Background jobs wake the window through a channel, timers remove toasts and
 save settings, and the session clock ticks once a second only while a game runs, so an idle window is not
 redrawn at all (a debug build with `AKULAV_TRACE_RENDER=1` prints every redraw; `AKULAV_UI_PAGE=console`,
-`settings:<tab>` or `drawer` opens a page at start).
+`settings:<tab>`, `drawer` or `confirm` opens a page at start, `AKULAV_UI_THEME=light` or `dark` picks the theme).
 
 ### `ui/`: the egui window (Linux, `--legacy-ui`)
 

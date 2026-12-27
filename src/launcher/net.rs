@@ -47,6 +47,13 @@ pub async fn get_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
     Err(last_err.unwrap()).with_context(|| format!("GET {url}"))
 }
 
+/// The size a server announces for `url`, when it does. From the header: what reqwest calls the
+/// content length is the size of the answer's body, and the answer to a `HEAD` has none.
+pub async fn remote_size(client: &reqwest::Client, url: &str) -> Option<u64> {
+    let resp = client.head(url).send().await.ok()?.error_for_status().ok()?;
+    resp.headers().get(reqwest::header::CONTENT_LENGTH)?.to_str().ok()?.parse().ok().filter(|n| *n > 0)
+}
+
 pub async fn get_text(client: &reqwest::Client, url: &str) -> Result<String> {
     let bytes = get_bytes(client, url).await?;
     Ok(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string())
@@ -140,7 +147,7 @@ pub async fn download_file(
     for attempt in 0..4u32 {
         cancel.check()?;
         if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(attempt))).await;
+            cancel.race(tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(attempt)))).await?;
         }
         // Progress reported during this attempt, rolled back if it fails.
         let mut reported: i64 = 0;
@@ -151,7 +158,7 @@ pub async fn download_file(
             if have > 0 {
                 req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
             }
-            let resp = req.send().await?;
+            let resp = cancel.race(req.send()).await??;
             if resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
                 // The part is as long as (or longer than) the file: start again.
                 let _ = tokio::fs::remove_file(&part).await;
@@ -169,8 +176,7 @@ pub async fn download_file(
             on_bytes(have as i64);
             reported += have as i64;
             let mut stream = resp.bytes_stream();
-            while let Some(chunk) = stream.next().await {
-                cancel.check()?;
+            while let Some(chunk) = cancel.race(stream.next()).await? {
                 let chunk = chunk?;
                 hasher.update(&chunk);
                 file.write_all(&chunk).await?;
@@ -514,6 +520,32 @@ mod tests {
         std::fs::copy(dir.path().join(format!("{key}.json")), dir.path().join(format!("{}.json", hex::encode(Sha1::digest(offline.as_bytes()))))).unwrap();
         assert_eq!(get_cached_text(&c, offline, dir.path(), Duration::ZERO).await.unwrap(), r#"{"latest":1}"#);
         assert!(get_cached_text(&c, "http://127.0.0.1:9/other.json", dir.path(), Duration::ZERO).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_size_comes_from_a_head_request() {
+        let (url, seen) = serve(body()).await;
+        assert_eq!(remote_size(&client().unwrap(), &format!("{url}/pack.zip")).await, Some(100_000));
+        assert!(seen.lock().unwrap()[0].starts_with("head "));
+        assert_eq!(remote_size(&client().unwrap(), "http://127.0.0.1:9/pack.zip").await, None);
+    }
+
+    #[tokio::test]
+    async fn cancelling_does_not_wait_for_a_silent_server() {
+        // accepts the connection and never answers
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = Cancel::default();
+        let later = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            later.cancel();
+        });
+        let started = std::time::Instant::now();
+        let err = download_file(&client().unwrap(), &DownloadTask::new(url, dir.path().join("x")), &|_| {}, &cancel).await.unwrap_err();
+        assert!(super::super::events::is_cancelled_error(&err));
+        assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
     }
 
     #[test]

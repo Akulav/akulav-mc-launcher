@@ -10,7 +10,7 @@ use super::theme::{R_LG, R_SM};
 use super::widgets::*;
 use crate::launcher::hardware;
 use crate::launcher::settings::validate_username;
-use crate::launcher::system::{self, format_bytes};
+use crate::launcher::system;
 use crate::launcher::update;
 
 const TABS: [(&str, &str); 4] = [(ph::USER, "Account"), (ph::GAME_CONTROLLER, "Game"), (ph::SLIDERS_HORIZONTAL, "Launcher"), (ph::INFO, "About")];
@@ -18,23 +18,24 @@ const TABS: [(&str, &str); 4] = [(ph::USER, "Account"), (ph::GAME_CONTROLLER, "G
 impl Launcher {
     pub fn settings_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
-        let tabs = div().flex().gap(px(4.)).p(px(4.)).rounded(px(R_SM + 2.)).bg(t.surface_2).border_1().border_color(t.border).children(TABS.iter().enumerate().map(
+        let tabs = div().flex().rounded(px(R_SM)).bg(t.raised).children(TABS.iter().enumerate().map(
             |(i, &(glyph, label))| {
                 let active = self.settings_tab == i;
-                let hover = t.surface_3;
+                let hover = t.raised_hover;
                 div()
                     .id(("tab", i))
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .h(px(34.))
-                    .px(px(14.))
-                    .rounded(px(R_SM - 2.))
+                    .px(px(16.))
+                    .rounded(px(R_SM))
                     .cursor_pointer()
-                    .text_size(px(13.5))
-                    .when(active, |d| d.bg(t.surface).shadow_sm().font_weight(FontWeight::SEMIBOLD).text_color(t.text))
-                    .when(!active, |d| d.text_color(t.text_2).hover(move |s| s.bg(hover)))
-                    .child(icon(glyph, 16., if active { t.accent } else { t.text_2 }))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .when(active, |d| d.bg(t.accent).text_color(t.on_accent))
+                    .when(!active, |d| d.text_color(t.text).hover(move |s| s.bg(hover)))
+                    .child(icon(glyph, 16., if active { t.on_accent } else { t.dim }))
                     .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.settings_tab = i;
@@ -48,20 +49,17 @@ impl Launcher {
             2 => self.launcher_tab(cx).into_any_element(),
             _ => self.about_tab(cx).into_any_element(),
         };
-        div().id("settings").size_full().overflow_y_scroll().child(
-            div()
-                .mx_auto()
-                .w_full()
-                .max_w(px(900.))
-                .px(px(36.))
-                .py(px(30.))
-                .flex()
-                .flex_col()
-                .gap(px(14.))
-                .child(div().flex().flex_col().gap(px(2.)).child(kicker(&t, "Preferences")).child(title(&t, "Settings", 30.)))
-                .child(div().flex().child(tabs))
-                .child(body),
-        )
+        // The title and the tabs stay; what scrolls goes under them.
+        let column = || div().mx_auto().w_full().max_w(px(776.)).px(px(28.));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .rounded(px(R_LG))
+            .bg(t.surface)
+            .child(column().flex_none().pt(px(20.)).pb(px(16.)).flex().items_center().justify_between().child(title(&t, "Settings", 20.)).child(tabs))
+            // a scroll position of its own for every tab
+            .child(div().id(("settings", self.settings_tab)).flex_1().min_h(px(0.)).overflow_y_scroll().child(column().pb(px(24.)).child(body)))
     }
 
     fn account_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -83,8 +81,8 @@ impl Launcher {
         let (glyph, text, color) = match (&valid, self.skin_status(), real) {
             (Err(e), _, _) => (ph::WARNING, e.to_string(), t.bad),
             (_, _, Some(src)) => (ph::CHECK_CIRCLE, format!("Skin found on {src}"), t.good),
-            (_, Some(SkinEntry::Loading), _) | (_, None, _) => (ph::CIRCLE_NOTCH, "Looking up skin…".into(), t.text_2),
-            _ => (ph::USER_CIRCLE, "No skin for this name yet: showing a generated head".into(), t.text_2),
+            (_, Some(SkinEntry::Loading), _) | (_, None, _) => (ph::CIRCLE_NOTCH, "Looking up skin…".into(), t.dim),
+            _ => (ph::USER_CIRCLE, "No skin for this name yet: showing a generated head".into(), t.dim),
         };
         let head_box = div()
             .id("big-head")
@@ -94,7 +92,7 @@ impl Launcher {
             .items_center()
             .justify_center()
             .rounded(px(R_LG))
-            .bg(t.surface_2)
+            .bg(t.surface)
             .cursor_grab()
             .tooltip(tooltip("Drag to turn"))
             .on_mouse_down(
@@ -135,6 +133,7 @@ impl Launcher {
             .child(img(head).size(px(112.)));
         card(&t, ph::USER, "Account").child(
             div()
+                .w_full()
                 .flex()
                 .gap(px(20.))
                 .child(head_box)
@@ -146,9 +145,9 @@ impl Launcher {
                         .min_w(px(0.))
                         .gap(px(8.))
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Nickname"))
-                        .child(div().max_w(px(300.)).child(self.name_input.clone()))
+                        .child(div().w_full().max_w(px(300.)).child(self.name_input.clone()))
                         .child(div().flex().items_center().gap(px(6.)).text_size(px(12.5)).text_color(color).child(icon(glyph, 14., color)).child(text))
-                        .child(div().text_size(px(12.)).text_color(t.text_3).child(
+                        .child(div().w_full().text_size(px(12.)).text_color(t.dim).child(
                             "Offline account. Skins are looked up by name on Mojang and Ely.by, the same places your pack's skin loader uses in game.",
                         ))
                         .when(locked, |d| d.child(div().text_size(px(12.)).text_color(t.warn).child("The nickname can't change while a pack is being prepared or played."))),
@@ -159,7 +158,7 @@ impl Launcher {
     fn game_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let source = card(&t, ph::GLOBE, "Modpack source")
-            .child(div().text_size(px(13.)).text_color(t.text_2).child("Where the launcher gets the list of modpacks. Leave empty to use the official Akulav list."))
+            .child(div().text_size(px(13.)).text_color(t.dim).child("Where the launcher gets the list of modpacks. Leave empty to use the official Akulav list."))
             .child(
                 div()
                     .flex()
@@ -201,17 +200,16 @@ impl Launcher {
                         .child(if ok { "Found" } else { "File not found" }),
                 )
                 .child(match &self.java_found {
-                    None => div().text_size(px(12.)).text_color(t.text_3).child("Looking for installed Java…").into_any_element(),
-                    Some(list) if list.is_empty() => div().text_size(px(12.)).text_color(t.text_3).child("No Java found on this computer.").into_any_element(),
+                    None => div().text_size(px(12.)).text_color(t.dim).child("Looking for installed Java…").into_any_element(),
+                    Some(list) if list.is_empty() => div().text_size(px(12.)).text_color(t.dim).child("No Java found on this computer.").into_any_element(),
                     Some(list) => div()
                         .flex()
                         .flex_col()
                         .gap(px(6.))
-                        .child(div().text_size(px(12.5)).text_color(t.text_2).child("Found on this computer:"))
+                        .child(div().text_size(px(12.5)).text_color(t.dim).child("Found on this computer:"))
                         .children(list.iter().enumerate().map(|(i, j)| {
                             let path = j.path.display().to_string();
                             let selected = java_text == path;
-                            let hover = t.surface_3;
                             div()
                                 .id(("java", i))
                                 .flex()
@@ -220,18 +218,16 @@ impl Launcher {
                                 .px(px(12.))
                                 .py(px(8.))
                                 .rounded(px(R_SM))
-                                .bg(if selected { t.accent_soft } else { t.surface_2 })
-                                .border_1()
-                                .border_color(if selected { t.accent } else { t.border })
+                                .bg(if selected { t.selected } else { t.surface })
                                 .cursor_pointer()
-                                .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                                .child(icon(ph::COFFEE, 16., if selected { t.accent } else { t.text_2 }))
+                                .when(!selected, |d| d.hover(move |s| s.bg(t.raised)))
+                                .child(icon(ph::COFFEE, 16., if selected { t.blue } else { t.dim }))
                                 .child(div().w(px(90.)).flex_none().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(match (&j.version, j.major) {
                                     (Some(v), _) => format!("Java {v}"),
                                     (None, Some(m)) => format!("Java {m}"),
                                     _ => "Java".into(),
                                 }))
-                                .child(div().flex_1().min_w(px(0.)).text_size(px(12.)).text_color(t.text_3).truncate().child(path.clone()))
+                                .child(div().flex_1().min_w(px(0.)).text_size(px(12.)).text_color(t.dim).truncate().child(path.clone()))
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     this.java_input.update(cx, |i, cx| i.set_text(path.clone(), cx));
                                     this.settings.java_path = Some(path.clone());
@@ -253,9 +249,9 @@ impl Launcher {
                         .items_center()
                         .gap(px(10.))
                         .text_size(px(13.))
-                        .child(div().w(px(60.)).flex_none().text_color(t.text_3).child(g.vendor.label()))
+                        .child(div().w(px(60.)).flex_none().text_color(t.dim).child(g.vendor.label()))
                         .child(div().flex_1().min_w(px(0.)).truncate().child(g.name.clone()))
-                        .child(div().text_color(t.text_3).child(match (g.vram_mb, g.discrete()) {
+                        .child(div().text_color(t.dim).child(match (g.vram_mb, g.discrete()) {
                             (Some(m), true) => format!("{} · dedicated", vram(m)),
                             (_, true) => "dedicated".into(),
                             _ => "built-in".into(),
@@ -299,7 +295,7 @@ impl Launcher {
             ),
         ));
 
-        div().flex().flex_col().gap(px(14.)).child(source).child(java).children(graphics).child(downloads)
+        div().flex().flex_col().gap(px(8.)).child(source).child(java).children(graphics).child(downloads)
     }
 
     fn launcher_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -314,7 +310,7 @@ impl Launcher {
                 this.mark_dirty(cx);
             }).map_arg()),
         ));
-        let busy = self.busy();
+        let can_clear = self.can_clear_cache();
         let storage = card(&t, ph::HARD_DRIVES, "Storage")
             .child(setting_row(
                 &t,
@@ -327,21 +323,14 @@ impl Launcher {
                 &t,
                 "Download cache",
                 "Leftover archives and installers, unfinished downloads and the saved copies of Mojang's lists.",
-                button("clear-cache", &t, Kind::Ghost, ph::BROOM, "Clear", !busy).when(!busy, |b| {
-                    b.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        let cache = this.paths.cache.clone();
-                        let size = system::folder_size(&cache);
-                        let _ = std::fs::remove_dir_all(&cache);
-                        let _ = std::fs::create_dir_all(&cache);
-                        this.toast(cx, ToastKind::Success, "Cache cleared", format!("Freed {}", format_bytes(size)));
-                    }))
-                }),
+                button("clear-cache", &t, Kind::Ghost, ph::BROOM, "Clear", can_clear)
+                    .when(can_clear, |b| b.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.clear_cache(cx)))),
             ))
             .child(separator(&t))
             .child(setting_row(
                 &t,
                 "Reset settings",
-                "Restore defaults for the launcher and every pack. Installed packs and worlds are kept.",
+                "Restore defaults for the launcher and every pack. Installed packs, worlds and your play time are kept.",
                 button("reset", &t, Kind::Danger, ph::ARROW_COUNTER_CLOCKWISE, "Reset", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.confirm = Some(Confirm::ResetSettings);
                     cx.notify();
@@ -372,11 +361,11 @@ impl Launcher {
                     .items_center()
                     .gap(px(12.))
                     .text_size(px(13.))
-                    .child(div().w(px(130.)).flex_none().child(div().flex().child(div().px(px(8.)).py(px(2.)).rounded(px(6.)).bg(t.surface_2).border_1().border_color(t.border_strong).font_family(super::fonts().mono).text_size(px(12.)).child(k))))
-                    .child(div().text_color(t.text_2).child(v))
+                    .child(div().w(px(130.)).flex_none().child(div().flex().child(div().px(px(8.)).py(px(2.)).rounded(px(6.)).bg(t.raised).font_family(super::fonts().mono).text_size(px(12.)).child(k))))
+                    .child(div().text_color(t.dim).child(v))
             }),
         );
-        div().flex().flex_col().gap(px(14.)).child(general).child(storage).child(keys)
+        div().flex().flex_col().gap(px(8.)).child(general).child(storage).child(keys)
     }
 
     fn about_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -387,7 +376,7 @@ impl Launcher {
                 cx.notify();
             })),
             None => button("about-check", &t, Kind::Ghost, ph::ARROW_CLOCKWISE, "Check for updates", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                crate::launcher::jobs::spawn_update_check(this.rt.handle(), this.reporter.clone());
+                crate::launcher::jobs::spawn_update_check(this.rt.handle(), this.reporter.clone(), true);
                 this.toast(cx, ToastKind::Info, "Checking for updates…", "");
             })),
         };
@@ -404,7 +393,7 @@ impl Launcher {
                         .flex_1()
                         .gap(px(2.))
                         .child(title(&t, format!("Akulav Launcher {}", update::CURRENT_VERSION), 18.))
-                        .child(div().text_size(px(12.5)).text_color(t.text_2).child(format!("Made with love by {}. Source-available, no telemetry, written in Rust.", update::AUTHOR))),
+                        .child(div().text_size(px(12.5)).text_color(t.dim).child(format!("Made with love by {}. Source-available, no telemetry, written in Rust.", update::AUTHOR))),
                 )
                 .child(button("github", &t, Kind::Ghost, ph::GITHUB_LOGO, "GitHub", true).on_click(|_, _, _| {
                     let _ = open::that_detached(update::REPO_URL);

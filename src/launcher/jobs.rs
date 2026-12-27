@@ -13,7 +13,7 @@ use super::minecraft::java;
 use super::minecraft::launch::{build_arguments, LaunchOptions};
 use super::minecraft::loader::{hide_console, install_loader, LoaderSpec};
 use super::minecraft::version::Env;
-use super::modpacks::{install_pack, InstalledDb, InstalledPack, Modpack, PackStatus};
+use super::modpacks::{install_pack, is_unfinished, InstalledDb, InstalledPack, Modpack, PackStatus};
 use super::net;
 use super::paths::Paths;
 use super::settings::PackSettings;
@@ -62,8 +62,9 @@ pub fn spawn_job(rt: &tokio::runtime::Handle, req: LaunchRequest, paths: Paths, 
                 reporter.send(Event::JobDone { message: format!("{} {verb} ({:.0}s)", req.pack.name, started.elapsed().as_secs_f32()) });
             }
             Ok(prepared) => {
-                let reporter2 = reporter.clone();
-                let _ = tokio::task::spawn_blocking(move || run_game(prepared, &reporter2)).await;
+                // A thread of its own, not one of the runtime's: closing the launcher waits for
+                // those, and it must not hang around until the game ends.
+                std::thread::spawn(move || run_game(prepared, &reporter));
             }
         }
     });
@@ -87,7 +88,7 @@ async fn prepare(req: &LaunchRequest, paths: &Paths, reporter: &Reporter, cancel
 
     // 1. Modpack files
     let status = db.status(pack);
-    if req.repair || status != PackStatus::UpToDate {
+    if req.repair || status != PackStatus::UpToDate || is_unfinished(paths, &pack.name) {
         match install_pack(&client, pack, paths, reporter, cancel).await {
             Ok(()) => {
                 let previous = db.packs.get(&pack.name).cloned();
@@ -104,7 +105,8 @@ async fn prepare(req: &LaunchRequest, paths: &Paths, reporter: &Reporter, cancel
                 db.save(paths)?;
                 reporter.send(Event::InstalledChanged);
             }
-            Err(e) if !is_cancelled_error(&e) && matches!(status, PackStatus::UpdateAvailable { .. }) && !req.repair => {
+            // the old version still starts, unless its files are already partly replaced
+            Err(e) if !is_cancelled_error(&e) && matches!(status, PackStatus::UpdateAvailable { .. }) && !req.repair && !is_unfinished(paths, &pack.name) => {
                 reporter.warn(format!("Could not update the pack ({e:#}). Launching the installed version."));
             }
             Err(e) => return Err(e),
@@ -116,18 +118,21 @@ async fn prepare(req: &LaunchRequest, paths: &Paths, reporter: &Reporter, cancel
     let custom_res = req.settings.launch_resolution().is_some();
     let env = Env::current().with_feature("has_custom_resolution", custom_res);
     let gi = GameInstaller::new(&client, paths, reporter, cancel, req.concurrency, req.repair);
-    let spec = LoaderSpec::parse(&pack.api);
-    let mut version_id = db.packs.get(&pack.name).and_then(|p| p.resolved_version.clone()).unwrap_or_else(|| pack.api.clone());
+    // What the installed files need, which is the older loader when the update couldn't be downloaded.
+    let installed = db.packs.get(&pack.name);
+    let api = installed.map(|p| p.api.clone()).unwrap_or_else(|| pack.api.clone());
+    let spec = LoaderSpec::parse(&api);
+    let mut version_id = installed.and_then(|p| p.resolved_version.clone()).unwrap_or_else(|| api.clone());
     let java_override = req.java_override.as_deref().filter(|p| !p.as_os_str().is_empty());
 
-    if !paths.version_json(&version_id).is_file() && !gi.is_vanilla_version(&version_id).await {
+    if !paths.version_json(&version_id).is_file() && !cancel.race(gi.is_vanilla_version(&version_id)).await? {
         reporter.info(format!("{} is not installed yet", spec.display()));
         version_id = install_loader(&gi, &spec, &pack.api, &env, java_override).await?;
         remember_resolved(paths, &pack.name, &version_id);
     }
 
     reporter.stage(format!("Resolving {version_id}"));
-    let mut rv = gi.resolve(&version_id).await?;
+    let mut rv = cancel.race(gi.resolve(&version_id)).await??;
 
     // Forge/NeoForge need installer-generated files; (re)run the installer if they're missing.
     if spec.needs_installer() && !gi.missing_local_libraries(&rv, &env).is_empty() {
@@ -148,7 +153,7 @@ async fn prepare(req: &LaunchRequest, paths: &Paths, reporter: &Reporter, cancel
         }
         None => {
             let component = rv.json.java_version.as_ref().map(|j| j.component.clone()).unwrap_or_else(|| "jre-legacy".into());
-            java::ensure_runtime(&client, paths, &component, req.concurrency, req.repair, reporter, cancel).await?
+            cancel.race(java::ensure_runtime(&client, paths, &component, req.concurrency, req.repair, reporter, cancel)).await??
         }
     };
     cancel.check()?;
@@ -288,26 +293,33 @@ pub fn spawn_load_modpacks(rt: &tokio::runtime::Handle, url: String, paths: Path
         let client = match net::client() {
             Ok(c) => c,
             Err(e) => {
-                reporter.send(Event::ModpacksLoaded { result: Err(e.to_string()), from_cache: false });
+                reporter.send(Event::ModpacksLoaded { url, result: Err(e.to_string()), from_cache: false });
                 return;
             }
         };
         let (result, from_cache) = super::modpacks::fetch_modpacks(&client, &url, &paths).await;
         if from_cache {
-            reporter.warn("Could not reach the modpack server; showing the last known list");
+            reporter.warn("Could not load the modpack list; showing the last known one");
         }
-        reporter.send(Event::ModpacksLoaded { result, from_cache });
+        reporter.send(Event::ModpacksLoaded { url, result, from_cache });
     });
 }
 
-/// Check GitHub for a newer launcher release.
-pub fn spawn_update_check(rt: &tokio::runtime::Handle, reporter: Reporter) {
+/// Check GitHub for a newer launcher release. `asked`: the user pressed the button, so the answer
+/// is sent also when there is nothing new or the check failed.
+pub fn spawn_update_check(rt: &tokio::runtime::Handle, reporter: Reporter, asked: bool) {
     rt.spawn(async move {
-        let Ok(client) = net::client() else { return };
-        match super::update::check(&client).await {
-            Ok(Some(info)) => reporter.send(Event::UpdateAvailable(info)),
-            Ok(None) => {}
-            Err(e) => reporter.warn(format!("Update check failed: {e:#}")),
+        let found = async { super::update::check(&net::client()?).await }.await;
+        let error = match found {
+            Ok(Some(info)) => return reporter.send(Event::UpdateAvailable(info)),
+            Ok(None) => None,
+            Err(e) => {
+                reporter.warn(format!("Update check failed: {e:#}"));
+                Some(format!("{e:#}"))
+            }
+        };
+        if asked {
+            reporter.send(Event::UpdateChecked { error });
         }
     });
 }
@@ -330,8 +342,40 @@ pub fn spawn_hardware_scan(rt: &tokio::runtime::Handle, reporter: Reporter) {
     });
 }
 
+/// Uninstall a pack in the background: thousands of files take a while to delete.
+pub fn spawn_uninstall_pack(rt: &tokio::runtime::Handle, paths: Paths, reporter: Reporter, name: String) {
+    rt.spawn_blocking(move || match uninstall_pack(&paths, &name) {
+        Ok(()) => reporter.send(Event::JobDone { message: format!("{name} was uninstalled") }),
+        Err(e) => {
+            reporter.error(format!("Could not uninstall {name}: {e:#}"));
+            // part of it may be gone: Play installs it again
+            reporter.send(Event::JobFailed { message: format!("Could not uninstall {name}: {e:#}"), cancelled: false });
+        }
+    });
+}
+
+/// Empty the cache in the background. `keep_update`: leave a downloaded launcher update alone.
+pub fn spawn_clear_cache(rt: &tokio::runtime::Handle, paths: Paths, reporter: Reporter, keep_update: bool) {
+    rt.spawn_blocking(move || {
+        let freed = clear_cache(&paths, keep_update);
+        reporter.send(Event::JobDone { message: format!("Cache cleared, {} freed", super::system::format_bytes(freed)) });
+    });
+}
+
+fn clear_cache(paths: &Paths, keep_update: bool) -> u64 {
+    let before = super::system::folder_size(&paths.cache);
+    for entry in std::fs::read_dir(&paths.cache).into_iter().flatten().flatten() {
+        if keep_update && entry.file_name() == "update" {
+            continue;
+        }
+        let path = entry.path();
+        let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+    }
+    before.saturating_sub(super::system::folder_size(&paths.cache))
+}
+
 /// Delete a pack's instance folder and forget it was installed.
-pub fn uninstall_pack(paths: &Paths, name: &str) -> Result<()> {
+fn uninstall_pack(paths: &Paths, name: &str) -> Result<()> {
     let dir = paths.instance_dir(name);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).with_context(|| format!("could not delete {}", dir.display()))?;
@@ -377,4 +421,37 @@ pub fn spawn_update_download(rt: &tokio::runtime::Handle, info: super::update::U
             Err(e) => reporter.send(Event::UpdateFailed(format!("{e:#}"))),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clearing_the_cache_can_keep_the_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::at(dir.path().into());
+        std::fs::create_dir_all(paths.cache.join("update")).unwrap();
+        std::fs::create_dir_all(paths.cache.join("meta")).unwrap();
+        std::fs::write(paths.cache.join("update/setup.exe"), [0u8; 10]).unwrap();
+        std::fs::write(paths.cache.join("meta/a.json"), [0u8; 20]).unwrap();
+        std::fs::write(paths.cache.join("pack.zip.part"), [0u8; 30]).unwrap();
+        assert_eq!(clear_cache(&paths, true), 50);
+        assert!(paths.cache.join("update/setup.exe").is_file());
+        assert_eq!(clear_cache(&paths, false), 10);
+        assert!(paths.cache.is_dir());
+    }
+
+    #[test]
+    fn uninstalling_forgets_the_pack() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::at(dir.path().into());
+        std::fs::create_dir_all(paths.instance_dir("P").join("mods")).unwrap();
+        let mut db = InstalledDb::default();
+        db.packs.insert("P".into(), InstalledPack { version: "1".into(), api: "1.21.1".into(), installed_at: chrono::Utc::now(), resolved_version: None });
+        db.save(&paths).unwrap();
+        uninstall_pack(&paths, "P").unwrap();
+        assert!(!paths.instance_dir("P").exists());
+        assert!(InstalledDb::load(&paths).packs.is_empty());
+    }
 }

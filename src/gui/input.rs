@@ -251,16 +251,7 @@ impl TextInput {
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_count = 0;
-        for ch in self.content.chars() {
-            if utf16_count >= offset {
-                break;
-            }
-            utf16_count += ch.len_utf16();
-            utf8_offset += ch.len_utf8();
-        }
-        utf8_offset
+        utf8_offset(&self.content, offset)
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
@@ -302,6 +293,18 @@ impl TextInput {
             None => new_text.to_string(),
         }
     }
+}
+
+/// The byte offset in `text` of a UTF-16 offset (what Windows counts in), never past its end.
+fn utf8_offset(text: &str, utf16: usize) -> usize {
+    let mut count = 0;
+    for (i, ch) in text.char_indices() {
+        if count >= utf16 {
+            return i;
+        }
+        count += ch.len_utf16();
+    }
+    text.len()
 }
 
 impl EntityInputHandler for TextInput {
@@ -358,11 +361,11 @@ impl EntityInputHandler for TextInput {
             .unwrap_or(self.selected_range.clone());
         self.content = (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         self.marked_range = (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
-        self.selected_range = new_selected_range_utf16
-            .as_ref()
-            .map(|r| self.range_from_utf16(r))
-            .map(|new_range| new_range.start + range.start..new_range.end + range.end)
-            .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
+        // the new selection is counted from the start of the new text
+        self.selected_range = match new_selected_range_utf16 {
+            Some(r) => range.start + utf8_offset(new_text, r.start)..range.start + utf8_offset(new_text, r.end),
+            None => range.start + new_text.len()..range.start + new_text.len(),
+        };
         cx.emit(InputEvent::Changed);
         cx.notify();
     }
@@ -440,9 +443,9 @@ impl Element for TextElement {
         let t = self.theme;
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), t.text_3)
+            (input.placeholder.clone(), t.dim)
         } else if input.disabled {
-            (content, t.text_3)
+            (content, t.dim)
         } else if input.invalid {
             (content, t.bad)
         } else {
@@ -565,14 +568,14 @@ impl TextInput {
             .h(px(34.))
             .px(px(11.))
             .rounded(px(super::theme::R_SM))
-            .bg(if self.disabled { t.surface_2 } else { t.surface })
+            .bg(if self.disabled { t.raised } else { t.surface })
             .border_1()
             .border_color(if self.invalid {
                 t.bad
             } else if focused {
                 t.accent
             } else {
-                t.border_strong
+                t.raised
             })
             .when(focused && !self.invalid, |d| d.shadow(vec![gpui::BoxShadow { color: alpha(t.accent, 0.25), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(3.) }]))
             .text_size(px(13.5))
@@ -596,5 +599,19 @@ impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.try_global::<super::CurrentTheme>().map(|t| t.0).unwrap_or_else(Theme::dark);
         self.view(theme, window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utf8_offset;
+
+    #[test]
+    fn utf16_offsets_map_to_bytes() {
+        assert_eq!(utf8_offset("abc", 2), 2);
+        assert_eq!(utf8_offset("é日😀x", 1), 2);
+        assert_eq!(utf8_offset("é日😀x", 2), 5);
+        assert_eq!(utf8_offset("é日😀x", 4), 9);
+        assert_eq!(utf8_offset("ab", 9), 2, "an offset past the end stays inside the text");
     }
 }
