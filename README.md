@@ -112,6 +112,10 @@ Needs glibc 2.28+ (Ubuntu 20.04, Debian 10, Fedora 29, Mint 20 or newer). Mojang
 > 💡 Want it portable? Put an empty `portable.txt` next to the program (or start it with `--portable`): it then keeps
 > its data next to itself and never offers to install.
 
+### Add your modpacks
+On the first start, paste the link of a modpack list on the Play page (whoever makes your modpacks can give you one).
+Change it any time in *Settings → Game*; updates keep it.
+
 ## 📁 Where your data lives
 
 **In the install folder you chose**, next to the program. Install on `D:\Games\AkulavLauncher` and every modpack, world,
@@ -154,7 +158,7 @@ AkulavLauncher.exe --cli launch "GoldenEra - Ultimate" [--user NAME] [--ram 6144
 
 ### Remote files
 
-- Modpack list: `https://akulav.com/shared/aa7e873115b2344cc291045b` (can be overridden in Settings)
+- Modpack list: the link each user adds on the Play page or in *Settings → Game*. There is no built-in list
 - Launcher updates (11.0+): the latest GitHub release of this repository, verified against its checksums
 
 `modpacks.json` entries can optionally include a `"Description"` shown on the pack page:
@@ -165,7 +169,7 @@ AkulavLauncher.exe --cli launch "GoldenEra - Ultimate" [--user NAME] [--ram 6144
     "Name": "GoldenEra - Ultimate",
     "Version": "7.2.0",
     "API": "neoforge-21.1.248",
-    "URL": "https://akulav.com/shared/77a416c8106b356988b3f49b",
+    "URL": "https://example.com/goldenera-7.2.0.zip",
     "Description": "Optional text shown under the pack name."
   }
 ]

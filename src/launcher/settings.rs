@@ -144,6 +144,11 @@ impl Settings {
         }
     }
 
+    /// The link of the user's modpack list, if they have added one.
+    pub fn list_url(&self) -> Option<String> {
+        self.modpack_list_url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(String::from)
+    }
+
     pub fn pack(&mut self, name: &str, total_ram_mb: u64) -> &mut PackSettings {
         self.packs
             .entry(name.to_string())
@@ -192,6 +197,27 @@ mod tests {
         assert_eq!((r.username.as_str(), r.selected_pack.as_deref()), ("Steve", Some("P")));
         let p = r.pack("P", 16384);
         assert_eq!((p.play_seconds, p.ram_mb, p.custom_resolution), (3600, 8192, false));
+    }
+
+    #[test]
+    fn an_update_keeps_the_saved_modpack_list() {
+        // a settings.json as 12.2.0 and older wrote it
+        let old = r#"{"username":"Alex","selected_pack":"P","modpack_list_url":"https://example.com/mine.json","java_path":null,"click_sound":false}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.list_url().as_deref(), Some("https://example.com/mine.json"));
+        let saved: Settings = serde_json::from_slice(&serde_json::to_vec_pretty(&s).unwrap()).unwrap();
+        assert_eq!(saved.list_url().as_deref(), Some("https://example.com/mine.json"));
+    }
+
+    #[test]
+    fn no_modpack_list_unless_the_user_added_one() {
+        let mut s = Settings::default();
+        assert_eq!(s.list_url(), None);
+        s.modpack_list_url = Some("  ".into());
+        assert_eq!(s.list_url(), None);
+        s.modpack_list_url = Some(" https://example.com/a.json ".into());
+        assert_eq!(s.list_url().as_deref(), Some("https://example.com/a.json"));
+        assert_eq!(s.reset(8192).list_url(), None);
     }
 
     #[test]

@@ -6,6 +6,16 @@ All notable changes to Akulav Launcher are documented here. The format follows
 
 ## [Unreleased]
 
+## [12.2.1] - 2026-12-27
+
+### Changed
+
+- Everyone adds their own modpack list: a new launcher asks for its link on the Play page instead of showing an error. A link you already set is kept.
+
+### Removed
+
+- The built-in modpack list. Its link no longer worked. If you never set a list of your own, add one to see your packs again; installed packs stay on disk.
+
 ## [12.2.0] - 2026-12-27
 
 ### Changed

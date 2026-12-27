@@ -8,7 +8,7 @@ use super::theme::*;
 use super::widgets::*;
 use crate::launcher::events::ProgressUnit;
 use crate::launcher::minecraft::loader::LoaderSpec;
-use crate::launcher::modpacks::PackStatus;
+use crate::launcher::modpacks::{PackStatus, MODPACK_LIST_EXAMPLE};
 use crate::launcher::settings::{max_ram_mb, recommended_ram_mb, AfterLaunch, DEFAULT_JVM_ARGS};
 use crate::launcher::system::{self, format_bytes};
 
@@ -71,6 +71,28 @@ impl LauncherApp {
         let hero_rect = Rect::from_min_max(content.min, pos2(content.right(), library_rect.top() - 12.0));
 
         match self.packs_state {
+            LoadState::NoList => {
+                let mut ui = ui.new_child(UiBuilder::new().max_rect(hero_rect));
+                ui.add_space(40.0);
+                ui.label(RichText::new("Add your modpack list").font(black(40.0)));
+                ui.add_space(6.0);
+                ui.set_max_width(560.0);
+                ui.label(RichText::new("Paste the link of a modpack list. Whoever makes your modpacks can give you one. You can change it later in Settings.").color(MUTED));
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut self.list_url_edit)
+                            .margin(egui::Margin::symmetric(10, 11))
+                            .hint_text(MODPACK_LIST_EXAMPLE)
+                            .desired_width(420.0),
+                    );
+                    let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if primary_button(ui, &format!("{}  Add", ph::PLUS), vec2(100.0, 40.0), true).clicked() || entered {
+                        self.apply_list_url();
+                    }
+                });
+                return;
+            }
             LoadState::Loading if self.packs.is_empty() => {
                 let mut ui = ui.new_child(UiBuilder::new().max_rect(hero_rect));
                 ui.add_space(40.0);

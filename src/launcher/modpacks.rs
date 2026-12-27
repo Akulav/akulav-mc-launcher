@@ -11,7 +11,8 @@ use super::events::{Cancel, ProgressUnit, Reporter};
 use super::net::{self, DownloadTask};
 use super::paths::{sanitize_dir_name, write_atomic, Paths};
 
-pub const DEFAULT_MODPACK_LIST_URL: &str = "https://akulav.com/shared/aa7e873115b2344cc291045b";
+/// Shown in the empty field for the list's link. There is no built-in list: everyone adds their own.
+pub const MODPACK_LIST_EXAMPLE: &str = "https://example.com/modpacks.json";
 
 /// Folders wiped before a pack update so removed mods/configs don't linger
 /// (same behaviour as the original launcher).
@@ -298,7 +299,7 @@ mod tests {
             "Name": "GoldenEra - Ultimate",
             "Version": "7.2.0",
             "API": "neoforge-21.1.248",
-            "URL": "https://akulav.com/shared/77a416c8106b356988b3f49b"
+            "URL": "https://example.com/goldenera-7.2.0.zip"
           }
         ]"#;
         let packs: Vec<Modpack> = serde_json::from_str(json).unwrap();

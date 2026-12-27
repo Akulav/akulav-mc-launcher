@@ -14,7 +14,7 @@ use super::widgets::*;
 use crate::launcher::events::{Cancel, Event, LogLevel, LogLine, LogSource, Progress, ProgressUnit, Reporter};
 use crate::launcher::install::{self, Offer, StartupInfo};
 use crate::launcher::jobs::{self, LaunchRequest};
-use crate::launcher::modpacks::{InstalledDb, Modpack, DEFAULT_MODPACK_LIST_URL};
+use crate::launcher::modpacks::{InstalledDb, Modpack};
 use crate::launcher::paths::Paths;
 use crate::launcher::settings::{validate_username, AfterLaunch, Settings};
 use crate::launcher::skins::SkinSource;
@@ -140,6 +140,8 @@ pub enum SkinEntry {
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum LoadState {
+    /// The user hasn't added a modpack list yet.
+    NoList,
     Loading,
     Ready,
     Failed,
@@ -305,13 +307,28 @@ impl LauncherApp {
         self.last_update_check = Instant::now();
     }
 
-    pub fn list_url(&self) -> String {
-        self.settings.modpack_list_url.clone().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| DEFAULT_MODPACK_LIST_URL.to_string())
+    pub fn reload_modpacks(&mut self) {
+        let Some(url) = self.settings.list_url() else {
+            self.packs.clear();
+            self.packs_error = None;
+            self.packs_from_cache = false;
+            self.packs_state = LoadState::NoList;
+            return;
+        };
+        self.packs_state = LoadState::Loading;
+        jobs::spawn_load_modpacks(self.rt.handle(), url, self.paths.clone(), self.reporter.clone());
     }
 
-    pub fn reload_modpacks(&mut self) {
-        self.packs_state = LoadState::Loading;
-        jobs::spawn_load_modpacks(self.rt.handle(), self.list_url(), self.paths.clone(), self.reporter.clone());
+    /// Use the link typed for the modpack list (none when the field is empty) and load it.
+    pub fn apply_list_url(&mut self) {
+        self.click();
+        let v = self.list_url_edit.trim().to_string();
+        self.settings.modpack_list_url = (!v.is_empty()).then_some(v);
+        self.mark_dirty();
+        self.reload_modpacks();
+        if let Some(url) = self.settings.list_url() {
+            self.toast(ToastKind::Info, "Loading modpacks", url);
+        }
     }
 
     pub fn mark_dirty(&mut self) {
@@ -425,7 +442,7 @@ impl LauncherApp {
                 }
                 Event::Log(line) => self.push_log(line),
                 // an answer for an address that was changed in the meantime
-                Event::ModpacksLoaded { url, .. } if url != self.list_url() => {}
+                Event::ModpacksLoaded { url, .. } if Some(&url) != self.settings.list_url().as_ref() => {}
                 Event::ModpacksLoaded { result, from_cache, .. } => match result {
                     Ok(list) => {
                         self.packs = list;
@@ -786,7 +803,7 @@ impl LauncherApp {
             ),
             Confirm::ResetSettings => (
                 "Reset all settings?".into(),
-                "Nickname, modpack source and every pack's settings go back to defaults. Installed packs and your play time are kept.".into(),
+                "Your modpack list's link is removed, and the nickname and every pack's settings go back to defaults. Installed packs and your play time are kept.".into(),
                 true,
                 "Reset",
             ),

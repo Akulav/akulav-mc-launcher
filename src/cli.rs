@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::launcher::events::{Cancel, Event, LogLevel, Reporter};
 use crate::launcher::jobs::{self, LaunchRequest};
-use crate::launcher::modpacks::{fetch_modpacks, DEFAULT_MODPACK_LIST_URL};
+use crate::launcher::modpacks::fetch_modpacks;
 use crate::launcher::paths::Paths;
 use crate::launcher::settings::Settings;
 use crate::launcher::{net, system};
@@ -19,7 +19,10 @@ pub fn run(args: &[String]) -> i32 {
     let paths = Paths::detect().expect("data dir");
     paths.ensure().expect("create data dir");
     let mut settings = Settings::load(&paths);
-    let url = settings.modpack_list_url.clone().unwrap_or_else(|| DEFAULT_MODPACK_LIST_URL.into());
+    let Some(url) = settings.list_url() else {
+        eprintln!("no modpack list: add its link in the launcher (Settings > Game), or as modpack_list_url in {}", paths.settings_file().display());
+        return 1;
+    };
 
     let packs = rt.block_on(async {
         let client = net::client().unwrap();

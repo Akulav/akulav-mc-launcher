@@ -158,14 +158,14 @@ impl Launcher {
     fn game_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let source = card(&t, ph::GLOBE, "Modpack source")
-            .child(div().text_size(px(13.)).text_color(t.dim).child("Where the launcher gets the list of modpacks. Leave empty to use the official Akulav list."))
+            .child(div().text_size(px(13.)).text_color(t.dim).child("The link of your modpack list. Whoever makes your modpacks can give you one."))
             .child(
                 div()
                     .flex()
                     .gap(px(8.))
                     .child(div().flex_1().min_w(px(0.)).child(self.list_url_input.clone()))
                     .child(button("apply-url", &t, Kind::Primary, "", "Apply", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.apply_list_url(cx))))
-                    .child(button("default-url", &t, Kind::Ghost, ph::ARROW_COUNTER_CLOCKWISE, "Default", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(button("remove-url", &t, Kind::Ghost, ph::TRASH, "Remove", self.settings.list_url().is_some()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.list_url_input.update(cx, |i, cx| i.set_text("", cx));
                         this.settings.modpack_list_url = None;
                         this.mark_dirty(cx);

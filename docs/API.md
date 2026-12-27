@@ -19,8 +19,8 @@ the **update check**. This page documents each: what it does, how and why. The c
 
 ## Modpack list
 
-A JSON array downloaded from `https://akulav.com/shared/aa7e873115b2344cc291045b` (or the `modpack_list_url`
-setting). The field names are capitalised because they match the original launcher's file, which stays compatible.
+A JSON array downloaded from the link the user added (the `modpack_list_url` setting). There is no built-in list:
+without a link the Play page asks for one. The field names are capitalised because they match the original launcher's file, which stays compatible.
 
 ```json
 [
@@ -28,7 +28,7 @@ setting). The field names are capitalised because they match the original launch
     "Name": "GoldenEra - Ultimate",
     "Version": "7.2.0",
     "API": "neoforge-21.1.248",
-    "URL": "https://akulav.com/shared/77a416c8106b356988b3f49b",
+    "URL": "https://example.com/goldenera-7.2.0.zip",
     "Description": "optional blurb shown in the launcher"
   }
 ]

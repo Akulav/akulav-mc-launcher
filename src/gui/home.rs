@@ -59,6 +59,22 @@ impl Launcher {
         };
 
         match self.packs_state {
+            LoadState::NoList => {
+                let actions = div()
+                    .flex()
+                    .gap(px(8.))
+                    .mt(px(6.))
+                    .w_full()
+                    .max_w(px(560.))
+                    .child(div().flex_1().min_w(px(0.)).child(self.list_url_input.clone()))
+                    .child(button("add-list", &t, Kind::Primary, ph::PLUS, "Add", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.apply_list_url(cx);
+                        cx.notify();
+                    })))
+                    .into_any_element();
+                let body = "Paste the link of a modpack list. Whoever makes your modpacks can give you one. You can change it later in Settings.";
+                return base.child(state_page("Add your modpack list".into(), Some(body.into()), Some(actions)));
+            }
             LoadState::Loading if self.packs.is_empty() => {
                 return base.child(state_page("Loading modpacks…".into(), None, Some(div().w(px(380.)).child(progress_bar(&t, None, 4.)).into_any_element())));
             }

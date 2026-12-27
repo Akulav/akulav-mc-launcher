@@ -6,7 +6,7 @@ use egui_phosphor::regular as ph;
 use super::app::{Confirm, LauncherApp, ToastKind};
 use super::theme::*;
 use super::widgets::*;
-use crate::launcher::modpacks::DEFAULT_MODPACK_LIST_URL;
+use crate::launcher::modpacks::MODPACK_LIST_EXAMPLE;
 use crate::launcher::settings::validate_username;
 use crate::launcher::system;
 use crate::launcher::update;
@@ -84,23 +84,18 @@ impl LauncherApp {
             }); }
 
             if tab == 1 { card(ui, "Modpack source", ph::GLOBE, |ui| {
-                ui.label(RichText::new("Where the launcher gets the list of modpacks. Leave empty to use the official Akulav list.").color(MUTED));
+                ui.label(RichText::new("The link of your modpack list. Whoever makes your modpacks can give you one.").color(MUTED));
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.list_url_edit).margin(egui::Margin::symmetric(10, 7))
-                            .hint_text(DEFAULT_MODPACK_LIST_URL)
+                            .hint_text(MODPACK_LIST_EXAMPLE)
                             .desired_width((ui.available_width() - 230.0).max(200.0)),
                     );
                     if primary_button(ui, "Apply", vec2(90.0, 32.0), true).clicked() {
-                        self.click();
-                        let v = self.list_url_edit.trim().to_string();
-                        self.settings.modpack_list_url = (!v.is_empty()).then_some(v);
-                        changed = true;
-                        self.reload_modpacks();
-                        self.toast(ToastKind::Info, "Reloading modpacks", self.list_url());
+                        self.apply_list_url();
                     }
-                    if ghost_button(ui, ph::ARROW_COUNTER_CLOCKWISE, "Default").clicked() {
+                    if ghost_button(ui, ph::TRASH, "Remove").clicked() {
                         self.list_url_edit.clear();
                         self.settings.modpack_list_url = None;
                         changed = true;
